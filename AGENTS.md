@@ -1,0 +1,101 @@
+# AGENTS.md
+
+> 面向在本仓库工作的 AI Agent / 贡献者。**动手前先读完本文件**，尤其是「架构约束」与「常见陷阱」两节。
+> 开发留痕（改了什么、为什么、怎么验证）见 [`docs/development-log.md`](docs/development-log.md)。
+
+## 项目概览
+
+Kemono / Pawchive 的下载器用户脚本（Violentmonkey / Tampermonkey）。技术栈：
+
+- Vue 3（`<script setup>`）+ PrimeVue 4（`unstyled` + Tailwind PT） + Tailwind CSS 4
+- Vite + `vite-plugin-monkey` 构建为单文件 `.user.js`
+- 状态只靠 Vue 响应式（`reactive` / `computed`），无 Pinia
+- 测试：Vitest（`src/**/*.test.ts`，Node 环境）
+
+## 常用命令
+
+```bash
+npm ci                 # 安装依赖
+npm run dev            # 开发模式
+npm run typecheck      # vue-tsc -b
+npm run lint           # eslint .
+npm test               # vitest run
+npm run build          # typecheck + vite build + 压缩后处理（产物在 dist/）
+npm run readme         # 由 README.src.md 生成 README 与 readme/ 下的多语言版本
+```
+
+> **沙箱/受限环境构建**：若 `npm run build` 因临时目录不可写而失败（`Access is denied` / `spawn EPERM`），
+> 把临时目录指向仓库内再执行：
+> `New-Item -ItemType Directory -Force .tmp; $env:TEMP=(Resolve-Path .tmp).Path; $env:TMP=$env:TEMP; npm run build`
+> 构建后清掉 `.tmp/`（已在 `.gitignore` 中）。
+
+## 目录结构
+
+```
+src/
+  modules/downloader/        # 下载器核心
+    types/base/              # 任务模型、状态派生、错误分类、重试策略、批量重试
+    providers/               # fsa / browser / aria2 三个下载实现
+    gui/                     # 下载器弹窗、任务行、菜单、确认框、组合式函数
+  sites/                     # 站点适配器（kemono / pawchive + kemono-family 共享逻辑）
+  components/, volt/         # 通用组件与 PrimeVue 封装
+  utils/                     # 请求层、Shadow App 挂载、通用工具
+docs/                        # 设计说明与开发留痕（见 docs/README.md）
+.continue/rules/             # 编码规范（i18n、logger、Vue 结构、测试）
+```
+
+## 架构约束（改代码前必须知道）
+
+1. **整个 UI 在 Shadow DOM 里**
+   `createShadowApp()` 把应用挂进 `host.attachShadow()`；项目 CSS 只通过 `styling.applyTo(shadow)` 注入到各个 shadow root，**不会注入 `document`**。
+   因此任何 PrimeVue 弹层（Dialog / Menu / Popover / Toast）都必须 `append-to` 到 **shadow 内的元素**，否则会脱离样式作用域（表现为透明背景、原生列表样式、hover 变蓝）。
+
+2. **容器状态是派生的，不要手写**
+   叶子自己写 `progress.status`；容器状态一律由 `deriveContainerStatus(state, children)` 计算（`types/base/state.ts`），优先级：取消 > 自身展开失败 > init/expanding > 暂停 > 未开始 > 有活动子任务 > 有错误 > 全部完成。不要在别处给容器写状态。
+
+3. **错误只有一个形状**
+   所有异常先经 `classifyError()` 变成 `TaskError { kind, retryable, httpStatus, retryAfterMs, message }`。判断“能不能重试”只看 `retryable`；`kind` 只用于文案与退避延迟。
+
+4. **重试分两条路**
+   - 下载阶段：`runLoop` 按 `autoRetry` 指数退避，`autoRetry < 0` 表示无限；
+   - 一键重试：`retryFailed()` 默认 `oneShot: true`，每个单元只试一次，失败即停，**不会**后台续命。
+
+5. **一键重试的报告只有一个口径**
+   `BulkRetryReport.counts` 按“下载单元”统计：错误文件 = 1 个单元；展开失败且没有文件的容器/任务 = 1 个单元；展开成功后按新长出的文件逐个计。进度用 `tasksDone` / `tasksTotal`。**不要再拆 `roots` / `files` 两个维度**。
+
+6. **取消 = 中断在途操作，不是 abort 任务**
+   `task.interrupt()` 会中断正在进行的传输/展开，但**不改变** `state.intent`，任务仍停在原来的错误状态、可以再次重试。真正的“取消任务”用 `task.abort()`。
+
+## 常见陷阱
+
+| 陷阱 | 说明 |
+| --- | --- |
+| 在首渲染期间读 `instance.root.vnode.el` | 此时为 `null`；`computed` 会把这个 `undefined` 永久缓存，弹层于是挂到 `document.body`。正确做法：`onMounted` 后再解析容器，并 `v-if` 等容器就绪 |
+| `run()` 是单飞 | `_running ??= ...`，重复调用安全；子任务调度用 `isRunnable()`，它必须接受 `ongoing`（父任务可能在子资源 expand 期间启动） |
+| `queue.enqueue(fn, signal)` 被 abort 时 | 以**字符串** `'aborted'` reject，不是 Error；依赖 `interrupt` 标记在错误分类前拦截 |
+| 展开函数（`ExpandFn`） | 必须把 `signal` 透传给底层请求（`apiRequest` → `requestJsonWithStatus`），否则“取消重试”打不断展开 |
+| 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
+| 直接改 `README.md` / `readme/` | 这些是 `README.src.md` 的生成物，改源文件后跑 `npm run readme` |
+
+## 编码规范
+
+项目内已有规则文件，遵循它们，不要另起一套：
+
+- `.continue/rules/read-before-edit.md`、`source-code-reading.md`：改任何文件前先读
+- `.continue/rules/i18n.md`：以 `src/i18n/zh/zh-Hans.ts` 为唯一源，同步另外两套语言；只翻译字符串值
+- `.continue/rules/logger-usage-standards.md`、`logger-naming-convention.md`
+- `.continue/rules/global-vue-compenent-file-structure.md`、`vue-definemodel-for-v-model.md`
+- `.continue/rules/vue-testing.md`
+
+## 发布
+
+- 版本号在 `package.json` 的 `version`，发布前手动 bump（`chore: bump version to x.y.z`）；脚本 `@version` 由构建读取。
+- 推 `v*` tag 触发 `.github/workflows/build-and-release.yml`：构建 → 上传产物 → 先建草稿 Release → 发布（保证 GreasyFork webhook 触发时资产已就绪）。
+- 构建产物：`dist/kemono-downloader.user.js`（原始）、`.greasyfork.user.js`（美化）、`.min.user.js`（压缩，支持自动更新）、`.meta.js`（检查更新）、`script.user.js`（webhook 同步）。
+
+## 文档
+
+- [`docs/README.md`](docs/README.md)：文档索引（权威 / 历史）
+- [`docs/development-log.md`](docs/development-log.md)：改动、决策、验证、已知边界的唯一权威记录
+- [`TODO.md`](TODO.md)：仍在维护的待办清单
+- `docs/history/`：重构前的分析与方案，**接口已过时**，只用于追溯决策

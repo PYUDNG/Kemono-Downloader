@@ -15,6 +15,7 @@ coverage
 
 # 临时工作目录
 .cowork-temp/
+.tmp/
 
 # Editor directories and files
 .vscode/*

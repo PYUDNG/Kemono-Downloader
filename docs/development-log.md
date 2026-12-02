@@ -1,0 +1,105 @@
+# 开发留痕（Development Log）
+
+> 记录**改了什么、为什么这么改、怎么验证的**，避免同类问题重复排查。  
+> 按时间倒序，最新的在最上面。历史分析/方案文档见 [`docs/history/`](./history/)。
+
+---
+
+## 2026-11-30 ~ 2026-12-02：下载器状态机 / 重试体系重构 + GUI 修复
+
+**基线**：`12a3656`（1.11.5）。本轮改动全部在未提交的工作区中，未升版本号。
+
+### 1. 背景
+
+用户反馈两类问题：
+
+1. 创建者页批量下载时，子任务永远停在「排队中」，没有任何报错；
+2. 重试/错误展示语义混乱：错误文案是原始英文、父任务显示子任务错误、重试次数与“一键重试”行为不符合直觉。
+
+排查后发现根因不止是 UI：**容器状态有多个写入者、错误没有分类、重试没有统一策略**。于是做了一轮结构性重构，再逐个修 GUI 问题。
+
+### 2. 结构性改造（新文件/新机制）
+
+| 机制 | 位置 | 说明 |
+| --- | --- | --- |
+| 状态派生 | `types/base/state.ts` | 容器状态只由子任务派生（`deriveContainerStatus`），优先级：取消 > 自身展开失败 > init/expanding > 暂停 > 未开始 > 有活动子任务 > 有错误 > 全部完成 |
+| 错误分类 | `types/base/classify.ts` | 任意异常收敛成 `TaskError { kind, retryable, httpStatus, retryAfterMs, message }` |
+| 重试策略 | `types/base/retry.ts` | 指数退避 + 抖动 + `retryAfterMs` 优先；`waitForRetry` / `cancelRetry` / `cancelRetrySubtree` |
+| 一键重试 | `types/base/provider.ts` | `retryFailed()` 返回 reactive 报告 + 可取消句柄；同一时刻只允许一个批量重试 |
+| 状态→UI 注册表 | `gui/status-view.ts` | 颜色/进度条/所属 tab/可用操作集中在一处，新增状态只改这里 |
+| 错误摘要 | `gui/error-view.ts` + `gui/composables/useTaskView.ts` | 父任务只展示统计，不把子任务原始错误当成自己的错误 |
+| 列表分桶 | `gui/composables/useTaskBuckets.ts` | 一次遍历生成 5 个 tab 与计数 |
+| 主/详情共享 UI 状态 | `gui/store.ts`、`gui/task-menu.ts`、`gui/task-confirm.ts` | 弹窗、更多菜单、确认框的主列表与详情窗复用 |
+
+### 3. 缺陷修复清单
+
+| # | 现象 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| 1 | 创建者页批量下载，子任务永远「排队中」 | `isRunnable()` 把 `ongoing` 排除，父任务在子资源展开期间启动 `run()` 会永久跳过它 | 接受 `init \| queue \| ongoing`（`run()` 本身单飞，重复调用安全） |
+| 2 | FSA 从 CDN 下载偶发永久挂起 | 连接已死但没有超时，`fetch`/GM_xhr 永不结束 | 引入“无进度即超时”（`inactivityTimeoutMs`），并区分「总超时」与「空闲超时」 |
+| 3 | 错误提示是原始英文/对象 | 没有错误种类，只能显示 `message` | `classifyError` 分类 + i18n 的 kind→文案映射，缺翻译时回退到 kind 本身 |
+| 4 | 父任务直接显示某个子任务的原始错误 | 父/子错误混用 | `summarizeTaskErrors` 区分「自身错误 / 文件成功失败数 / 子资源展开失败数 / 按 kind 聚合」 |
+| 5 | 详情窗返回按钮独占一行 | — | 改为图标按钮，放到 Dialog `#header` 最左侧 |
+| 6 | 任务「更多」菜单透明、hover 变蓝、带原生圆点 | 弹层被 teleport 到 `document.body`，脱离 Shadow DOM 的 Tailwind 作用域；原因是 `computed` 在首渲染读取 `root.vnode.el`（此时为 null）并永久缓存 | 改为 `onMounted` 后解析容器 + `v-if="overlayParent"`，让 Portal 直接挂进 Shadow DOM 内的应用根元素 |
+| 7 | 一键重试失败后仍按 `autoRetry` 后台续命（`-1` 时永不停止） | `retryOnce` 走同一个 `runLoop`，且 `resetForRetry()` 把 `attempt` 清零，等于重新拿到完整额度 | `runLoop(oneShot)`：一次性模式把额度视为 0；`retryFailed({ oneShot })` 默认 `true` |
+| 8 | 重试报告出现「根失败、文件成功」的矛盾；只有展开失败时提示全是 0 | 报告有 `roots`/`files` 两套口径，且 `files` 用的是**重试前**的快照 | 统一为「下载单元」单口径，并在**重试后**结算（展开成功后新长出的文件也计入） |
+| 9 | 根任务还在下载时，一键重试点完毫无反应却报告“已重试” | `BaseResourceTask.retryOnce` 对 `ongoing` 状态直接 `return` | 新增 `collectRetryTargets()`：不再看根状态，直接下钻找出错误文件与展开失败的容器 |
+| 10 | 取消重试后 `pending` 被减成负数 | `cancel()` 把 `pending` 清零，正在 `await` 的 worker 回来后继续 `--` | 取消后 worker 不再写任何计数；`cancel()` 改为等 worker 收尾再 resolve |
+| 11 | 取消重试不打断在途下载/展开，报告与事实脱节 | `cancel()` 只取消退避定时器 | 新增 `interrupt()`：中断传输但不改变任务状态；展开请求通过 `AbortSignal` 透传到底层请求 |
+
+### 4. 关键决策
+
+| 决策 | 备选方案 | 理由 |
+| --- | --- | --- |
+| 报告只保留**一个口径**（下载单元） | 保留 `roots` + `files` 双维度 | 双维度必然出现“根说失败、文件说成功”，用户无法理解；单口径下「展开失败但没有文件」按任务本身算 1 个单元，信息不丢 |
+| 一键重试默认**一次性**（`oneShot: true`） | 失败后继续按 `autoRetry` 续命 | 用户对「一键重试」的预期是“现在再试一次”；自动重试属于下载阶段的行为。保留 `retryFailed({ oneShot: false })` 作为逃生口 |
+| 取消 = **软取消 + 硬中断** | 只停调度 / 直接 `abort` 任务 | 只停调度会让在途传输继续跑几分钟；直接 `abort` 会把任务从错误列表移除、无法再重试。中断传输但保持 `intent` 不变是唯一符合预期的组合 |
+| 被中断的单元**恢复原错误** | 记录成新的 `AbortError` | 否则用户会看到“下载已取消”这种一次性错误；原本没有错误的（刚展开的文件）才补一个可重试的 `aborted` 错误，避免“状态是 error 却没有原因”的死角 |
+| 重试目标选择用 `collectRetryTargets`（下钻） | 依赖根任务状态分支 | 根任务状态无法表达“部分文件已失败、其他还在下” |
+| 未知异常默认可重试 | 默认不可重试 | 宁可多试几次，也不因为异常被包了一层就直接判死；真正不可重试的由 HTTP 状态/DOMException 分类覆盖 |
+| 根任务并发 3 | 与 provider `concurrent` 共用 | 根任务级并发与文件级并发是两件事：前者限制“同时救几个任务”，后者限制“同时下几个文件” |
+
+### 5. 已知边界 / 未做
+
+- **会留下部分文件**：中断在途传输后，fsa 下个轮次会覆盖写，aria2 用 `continue=true` 续传，`GM_download` 可能留半截文件。与“手动取消单个任务”的既有行为一致。
+- **aria2 的 `aria2.remove` 是 fire-and-forget**：RPC 失败（守护进程不可达、gid 已不存在）时只停本地轮询，远端可能继续下载；下次重试会续传，不会重复下载。中断早于 `gid` 就绪的窗口已补一次 `remove`。
+- **一次性重试与自动重试的取舍**：目前没有“重试并继续自动重试”的 UI 入口，只保留 API 逃生口；如需要再加。
+- **历史文档已过时**：`docs/history/` 里的分析与方案写于改造前（当时报告还是 `roots`/`files` 双口径），只作决策留痕，**不要照抄其中的接口**。
+
+### 6. 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| `npm test` | 17 个文件 / 131 个用例通过 |
+| `npm run typecheck` | 通过 |
+| `npx eslint`（改动目录） | 通过 |
+| `npm run build` | 通过（原始 ~1559 KB，压缩 ~845 KB） |
+| 浏览器实测 | 「更多」菜单样式、批量重试报告、取消中断均按预期（Playwright + Violentmonkey 注入脚本） |
+
+### 7. 文件索引
+
+新增（主要）：
+
+- `types/base/state.ts`、`classify.ts`、`retry.ts`、`bulk.test.ts`、`task-state.test.ts`、`classify.test.ts`
+- `gui/status-view.ts`、`error-view.ts`、`store.ts`、`task-menu.ts`、`task-confirm.ts`
+- `gui/composables/useTaskBuckets.ts`、`useTaskView.ts`、`useTaskActions.ts`
+- `gui/components/TaskMenuHost.vue`、`TaskConfirmDialog.vue`
+- `gui/error-i18n.test.ts`、`error-view.test.ts`、`task-host-state.test.ts`
+- `utils/types/errors.ts`、`utils/helpers/throttle.ts`
+
+改动（主要）：
+
+- `types/base/task.ts`（状态机、重试、中断、展开信号）、`provider.ts`（批量重试）、`model.ts`（`TaskError`、`ExpandFn`、`TaskLike`）
+- 三个 provider（`fsa` / `browser` / `aria2`）：错误映射、超时、`doInterrupt`
+- `utils/helpers/network-utils.ts`（请求层：超时/中断/状态码）
+- `gui/app.vue`、`app-taskdetail.vue`、`components/BaseTaskItem.vue`、`FileTaskItem.vue`、`ResourceTaskItem.vue`
+- `sites/kemono-family/api.ts`、`post-resource.ts`、`types.ts`、`sites/kemono.ts`、`sites/pawchive.ts`（`signal` 透传）
+- i18n 三套语言文件（错误文案、重试报告文案）
+
+### 8. 文档整理
+
+- 新增根目录 `AGENTS.md`（Agent/贡献者入口：命令、架构约束、常见陷阱、发布流程）；
+- 新增 `docs/README.md`（文档索引）与本文件（开发留痕）；
+- `DESIGN.md` → `docs/design/provider-features.md`；
+- 四份重构前文档移入 `docs/history/`，保留原文件名以维持互相引用，并在索引中标注「接口已过时」；
+- `README.md` / `readme/` 保持原位（由 `README.src.md` 生成）；`TODO.md` 保持原位（活文档）。
