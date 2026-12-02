@@ -22,6 +22,13 @@ class FakeFileTask extends BaseFileTask {
     public provider = 'fake';
     public runCalls = 0;
 
+    protected async doRun(): Promise<void> {
+        this.progress.status = 'complete';
+        this.progress.finished = this.progress.total = 1;
+    }
+    protected async doAbort(): Promise<void> {
+        this.progress.status = 'aborted';
+    }
     async run(): Promise<void> {
         this.runCalls++;
         this.progress.status = 'complete';
@@ -29,10 +36,10 @@ class FakeFileTask extends BaseFileTask {
     }
     pause(): void {}
     unpause(): void {}
-    abort(_deleteFiles?: boolean): void {
+    async abort(_deleteFiles?: boolean): Promise<void> {
         this.progress.status = 'aborted';
     }
-    retry(): void {
+    async retry(): Promise<void> {
         this.progress.status = 'complete';
     }
 }
@@ -56,9 +63,10 @@ class HangingFileTask extends FakeFileTask {
         }
     }
 
-    abort(_deleteFiles?: boolean): void {
+    abort(_deleteFiles?: boolean): Promise<void> {
         this.progress.status = 'aborted';
         this.resolveRun();
+        return Promise.resolve();
     }
 }
 
@@ -101,7 +109,8 @@ describe('BaseResourceTask', () => {
         const { task, resource, expand } = makeResourceTask({ template: '{Title}_{Name}' });
         await task.init;
 
-        expect(expand).toHaveBeenCalledWith(resource);
+        // 第二个参数是本次展开的中断信号（一键重试取消时用）
+        expect(expand).toHaveBeenCalledWith(resource, expect.any(AbortSignal));
         expect(task.name).toBe('Test Resource');
         expect(task.subTasks).toHaveLength(1);
         expect(task.subTasks[0].type).toBe('file');

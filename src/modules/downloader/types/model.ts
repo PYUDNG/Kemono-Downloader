@@ -1,4 +1,3 @@
-import type { Reactive } from "vue";
 import type { Nullable, PromiseOrRaw } from "@/utils/main.js";
 
 /**
@@ -52,6 +51,73 @@ export interface Progress {
      * 当由于任何原因导致此属性无效/无值时应设为`-1`
      */
     finished: number;
+}
+
+/**
+ * 容器任务的生命周期阶段  
+ * - `init`: 尚未开始展开
+ * - `expanding`: 正在展开
+ * - `ready`: 展开完成，可以执行
+ * - `failed`: 展开失败，需要重新展开
+ */
+export type TaskPhase = 'init' | 'expanding' | 'ready' | 'failed';
+
+/**
+ * 用户意图  
+ * - `abort`: 取消（粘性，直到 restart）
+ * - `pause`: 暂停（直到 unpause/restart）
+ */
+export type TaskIntent = 'none' | 'abort' | 'pause';
+
+/**
+ * 错误分类  
+ * 仅用于展示与重试决策；`message` 保留面向用户的简短原因
+ */
+export interface TaskError {
+    kind: 'network' | 'timeout' | 'http' | 'rate-limit' | 'auth' | 'not-found'
+        | 'fs' | 'quota' | 'permission' | 'unsupported' | 'aborted' | 'unknown';
+    retryable: boolean;
+    httpStatus?: number;
+    retryAfterMs?: number;
+    message: string;
+    /** 原始错误，仅日志/调试用 */
+    cause?: unknown;
+    at: number;
+}
+
+/**
+ * 任务运行时状态（唯一可写的元数据）  
+ * `progress` 不放在这里：叶子可写、容器派生，避免把视图类型和运行时状态混在一起
+ */
+export interface TaskRuntimeState {
+    name: Nullable<string>;
+
+    /** 容器 expand 生命周期；叶子恒为 'ready' */
+    phase: TaskPhase;
+
+    /** 是否已经进入过 run；用于区分“展开完成但未开始”和“0 文件已完成” */
+    started: boolean;
+
+    /** 用户意图；abort 粘性到 restart，pause 到 unpause/restart */
+    intent: TaskIntent;
+
+    /** 已经开始的尝试次数（从 0 开始，每次执行前 +1） */
+    attempt: number;
+
+    /** 本次运行的最大重试次数快照：-1 无限，0 不自动重试 */
+    maxRetries: number;
+
+    /** 本任务自身错误（容器=expand，叶子=传输）；子任务错误用 firstError 派生 */
+    error: TaskError | null;
+
+    /** 下一次自动重试的计划时间；null 表示无计划 */
+    retryAt: number | null;
+
+    /** 正在执行一次尝试或等待退避 */
+    retrying: boolean;
+
+    /** 被 remove；所有循环在下一个检查点退出 */
+    disposed: boolean;
 }
 
 /**
@@ -157,9 +223,10 @@ export interface DownloadTarget {
 
 /**
  * 展开函数  
- * 由 site adapter 提供：将stub资源（只有`source`）展开为实体（填充`name`/`meta`/`files`/`children`）
+ * 由 site adapter 提供：将stub资源（只有`source`）展开为实体（填充`name`/`meta`/`files`/`children`）  
+ * `signal` 被 abort 时应尽快放弃本次请求（一键重试的取消会用到）
  */
-export type ExpandFn = (resource: Resource) => Promise<void>;
+export type ExpandFn = (resource: Resource, signal?: AbortSignal) => Promise<void>;
 
 /**
  * 任务树的公共视图  
@@ -183,9 +250,19 @@ interface TaskBase {
     name: Nullable<string>;
 
     /**
-     * 任务进度（响应式对象）
+     * 任务进度（只读视图；叶子可写，容器派生）
      */
-    progress: Reactive<Progress>;
+    progress: Readonly<Progress>;
+
+    /**
+     * 任务运行时状态（唯一可写元数据）
+     */
+    state: TaskRuntimeState;
+
+    /**
+     * 当前状态（`progress.status` 的便捷读取）
+     */
+    status: Status;
 
     /**
      * 当任务初始化完毕时resolve的promise
@@ -229,6 +306,30 @@ interface TaskBase {
      * 重试任务失败部分
      */
     retry: () => PromiseOrRaw<unknown>;
+
+    /**
+     * 中断当前正在进行的尝试（不改变任务状态，供一键重试的取消使用）
+     * @returns 是否真的打断了在途操作
+     */
+    interrupt: () => boolean;
+
+    /**
+     * 只执行一次重试尝试（供一键重试统计结果）
+     * @param onlyRetryable 是否跳过不可重试项
+     * @param oneShot 一次性模式：失败即停，不再按自动重试设置续命
+     */
+    retryOnce: (onlyRetryable?: boolean, oneShot?: boolean) => Promise<void>;
+
+    /**
+     * 重置整棵子树并从头执行
+     * @param deleteFiles 是否删除已下载的文件
+     */
+    restart: (deleteFiles?: boolean) => Promise<void>;
+
+    /**
+     * 重置到可执行状态（不负责 abort/重新展开）
+     */
+    reset: () => void;
 }
 
 /**

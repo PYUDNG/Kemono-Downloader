@@ -1,6 +1,7 @@
 import { DBSchema, IDBPDatabase, openDB } from "idb";
 import { FeatureNotSupportedError } from "../../types/base/error";
 import { Nullable } from "@/utils/main";
+import { TransportError } from "@/utils/types/errors.js";
 import { ref, watch } from "vue";
 const IDB_NAME = 'kemono-downloader.provider.fsa';
 const STORE_NAME = 'filesystem-handle';
@@ -220,7 +221,7 @@ export async function getFileHandleRecursive(
     const fileName = parts.pop() as string;
 
     // 获取目标文件的父级目录
-    const dirHandle = await getDirectoryHandleRecursive(rootHandle, parts.join('/'));
+    const dirHandle = await getDirectoryHandleRecursive(rootHandle, parts.join('/'), create);
 
     // 获取文件句柄
     return await dirHandle.getFileHandle(fileName, { create });
@@ -246,43 +247,80 @@ export async function streamDownloadToFileHandle(
     onProgress?: (progress: DownloadProgress) => void,
     signal?: AbortSignal,
 ): Promise<void> {
-    // 发起请求（signal被abort时终止请求与流读取）
-    const response = await fetch(url, { mode: 'cors', signal });
+    // 连接可能被对端静默关闭：给 fetch/流读取加“无进度”超时，避免任务永久占住队列槽位
+    const controller = new AbortController();
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
-    if (!response.ok)
-        throw new Error(`HTTP Error: ${response.status} ${response.statusText}`);
+    const clearIdle = () => {
+        if (idleTimer !== null) {
+            clearTimeout(idleTimer);
+            idleTimer = null;
+        }
+    };
+    const resetIdle = () => {
+        clearIdle();
+        idleTimer = setTimeout(
+            () => controller.abort(new DOMException('request timeout', 'TimeoutError')),
+            30_000,
+        );
+    };
 
-    // 准备流读取器与文件写入流
-    const total = Number(response.headers.get('Content-Length')) || 0;
-    const reader = response.body?.getReader();
-
-    if (!reader)
-        throw new Error('ReadableStream not supported on this response.');
-
-    // 创建可写流
-    const writable = await fileHandle.createWritable({
-        keepExistingData: false,
-        // @ts-expect-error `mode`参数存在，但项目使用的ts类型库'@types/wicg-file-system-access'尚未实现此类型
-        mode: 'exclusive',
-    });
-
-    let received = 0;
+    const onAbort = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', onAbort);
 
     try {
-        // 线性流式处理：读取 -> 写入 -> 回调
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
+        if (signal?.aborted) onAbort();
+        resetIdle();
 
-            await writable.write(value);
-            received += value.length;
+        // 发起请求（signal被abort时终止请求与流读取）
+        const response = await fetch(url, { mode: 'cors', signal: controller.signal });
+        resetIdle();
 
-            // 进度回调
-            onProgress && onProgress({ received, total });
+        if (!response.ok) {
+            // Retry-After 可能是秒数；解析失败则忽略
+            const retryAfter = Number(response.headers.get('Retry-After'));
+            throw new TransportError('http', `HTTP ${response.status} ${response.statusText}`, {
+                status: response.status,
+                retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
+            });
+        }
+
+        // 准备流读取器与文件写入流
+        const total = Number(response.headers.get('Content-Length')) || 0;
+        const reader = response.body?.getReader();
+
+        if (!reader)
+            throw new Error('ReadableStream not supported on this response.');
+
+        // 创建可写流
+        const writable = await fileHandle.createWritable({
+            keepExistingData: false,
+            // @ts-expect-error `mode`参数存在，但项目使用的ts类型库'@types/wicg-file-system-access'尚未实现此类型
+            mode: 'exclusive',
+        });
+
+        let received = 0;
+
+        try {
+            // 线性流式处理：读取 -> 写入 -> 回调
+            while (true) {
+                resetIdle();
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                await writable.write(value);
+                received += value.length;
+
+                // 进度回调
+                onProgress && onProgress({ received, total });
+            }
+        } finally {
+            // 关闭文件可写流
+            await writable.close();
+            reader.releaseLock();
         }
     } finally {
-        // 关闭文件可写流
-        await writable.close();
-        reader.releaseLock();
+        clearIdle();
+        signal?.removeEventListener('abort', onAbort);
     }
 }

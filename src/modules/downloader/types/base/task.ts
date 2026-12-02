@@ -1,9 +1,22 @@
-import { reactive } from "vue";
+import { computed, markRaw, reactive, toRaw, type ComputedRef } from "vue";
 import { v4 as uuid } from "uuid";
 import { Nullable, PromiseOrRaw } from "@/utils/main.js";
 import { constructFilename } from "../../utils/main.js";
 import { FeatureNotSupportedError } from "./error.js";
-import type { DownloadTarget, ExpandFn, FileSpec, Progress, Resource, Status, TaskLike } from "../model.js";
+import { classifyError } from "./classify.js";
+import { cancelRetry, cancelRetrySubtree, defaultRetryPolicy, waitForRetry } from "./retry.js";
+import { deriveContainerStatus } from "./state.js";
+import type {
+    DownloadTarget,
+    ExpandFn,
+    FileSpec,
+    Progress,
+    Resource,
+    Status,
+    TaskError,
+    TaskLike,
+    TaskRuntimeState,
+} from "../model.js";
 import type { Feature, ProviderType } from "./provider.js";
 
 /**
@@ -37,37 +50,472 @@ export interface ResourceTaskOptions {
 }
 
 /**
- * 资源任务：递归容器  
- * 持有 site adapter 产出的{@link Resource}，初始化时经`expand`展开并构建子任务树，执行时递归运行子任务并聚合进度  
- * 站点无关：所有站点差异（数据获取、URL生成、文件命名）都在展开阶段完成
+ * 任务基类  
+ * 只持有“运行时元数据”这一份可写状态；`progress` 由叶子/容器分别实现
  */
-export class BaseResourceTask {
+export abstract class BaseTask {
     public readonly id: string = uuid();
-    public readonly type = 'resource' as const;
-    public readonly provider: string;
-    public name: Nullable<string> = null;
-    public progress = reactive<Progress>({
-        total: -1,
-        finished: -1,
-        status: 'init',
-    });
-    public init: Promise<void>;
-    public parent: Nullable<BaseResourceTask> = null;
-    public subTasks: TaskLike[] = reactive([]);
-    public resource: Resource;
+    public abstract readonly type: 'resource' | 'file';
+    public abstract readonly provider: string;
 
     /**
-     * 一个run过程中pending、run完毕后resolve的Promise  
-     * 用于等待run执行完毕  
-     * 注意：此Promise和直接调用`run`返回的Promise不是同一个
+     * 唯一可写的运行时状态
      */
-    private runPromise: Promise<void> = Promise.resolve();
+    public readonly state: TaskRuntimeState = reactive({
+        name: null,
+        phase: 'init',
+        started: false,
+        intent: 'none',
+        attempt: 0,
+        maxRetries: 0,
+        error: null,
+        retryAt: null,
+        retrying: false,
+        disposed: false,
+    });
+
+    public abstract get progress(): Readonly<Progress>;
+
+    /**
+     * 当前状态便捷读取
+     */
+    public get status(): Status {
+        return this.progress.status;
+    }
+
+    /**
+     * 是否已被用户取消（只读便捷判断；避免在 async 流程中被 TS 过度收窄）
+     */
+    public get aborted(): boolean {
+        return this.state.intent === 'abort';
+    }
+
+    /**
+     * 当前生命周期阶段（只读便捷判断）
+     */
+    public get phase(): TaskRuntimeState['phase'] {
+        return this.state.phase;
+    }
+
+    public get name(): Nullable<string> {
+        return this.state.name;
+    }
+
+    public set name(value: Nullable<string>) {
+        this.state.name = value;
+    }
+
+    constructor() {
+        // 任务实例本身不进入 Vue 代理：响应式只来自 state / progress / subTasks
+        markRaw(this);
+    }
+
+    /**
+     * 本次尝试是否被 {@link interrupt} 主动打断  
+     * 打断只中断在途传输，不改变任务状态（任务仍保留原来的错误）
+     */
+    private interrupted = false;
+
+    /**
+     * 重试前的错误，被中断时用于恢复，避免把“被打断”记成新的失败原因
+     */
+    protected lastErrorBeforeAttempt: TaskError | null = null;
+
+    /**
+     * 中断当前正在进行的尝试（供一键重试的“取消”使用）  
+     * 与 {@link abort} 的区别：不设置 `intent`、不把任务标记为已取消  
+     * @returns 是否真的打断了某个在途操作
+     */
+    public interrupt(): boolean {
+        try {
+            if (!this.doInterrupt()) return false;
+            this.interrupted = true;
+            return true;
+        } catch (err) {
+            console.error('task interrupt failed', this.name, err);
+            return false;
+        }
+    }
+
+    /**
+     * 真正的中断动作，返回是否打断了在途操作
+     */
+    protected abstract doInterrupt(): boolean;
+
+    /**
+     * 读取并清除中断标记
+     */
+    protected didInterrupt(): boolean {
+        const value = this.interrupted;
+        this.interrupted = false;
+        return value;
+    }
+
+    /**
+     * 清除尚未消费的中断标记（开始新一次尝试前调用）
+     */
+    protected clearInterrupt(): void {
+        this.interrupted = false;
+    }
+
+    /**
+     * 被打断后恢复重试前的错误，让任务仍表现为“原来的失败”  
+     * 原本没有错误（例如刚展开、还没尝试过的文件）时，记一个“已取消”的可重试错误，
+     * 避免出现“状态是 error 但没有错误原因”，导致下次重试找不到目标
+     */
+    protected restoreErrorAfterInterrupt(): void {
+        this.state.error = this.lastErrorBeforeAttempt ?? {
+            kind: 'aborted',
+            retryable: true,
+            message: 'aborted',
+            at: Date.now(),
+        };
+        this.state.retrying = false;
+        this.state.retryAt = null;
+        this.restoreProgressAfterInterrupt();
+    }
+
+    /**
+     * 被打断后恢复进度状态（由子类覆盖）
+     */
+    protected restoreProgressAfterInterrupt(): void {
+        // 默认无进度可恢复
+    }
+
+    public abstract run(): Promise<void>;
+    public abstract pause(): PromiseOrRaw<unknown>;
+    public abstract unpause(): PromiseOrRaw<unknown>;
+    public abstract abort(deleteFiles?: boolean): Promise<void>;
+    public abstract retry(): Promise<void>;
+    public abstract restart(deleteFiles?: boolean): Promise<void>;
+
+    /**
+     * 重置到可执行状态（不负责 abort/重新展开）
+     */
+    public abstract reset(): void;
+}
+
+/**
+ * 文件任务（叶子）：下载或保存单个文件  
+ * 由各provider子类实现一次传输（{@link doRun}）与一次终止（{@link doAbort}）
+ */
+export abstract class BaseFileTask extends BaseTask {
+    public readonly type = 'file' as const;
+    public abstract readonly provider: string;
+
+    public parent: Nullable<BaseResourceTask> = null;
+    public subTasks: TaskLike[] = reactive([]);
+    public init: Promise<void> = Promise.resolve();
+    public target: DownloadTarget;
+
+    /**
+     * 叶子进度是唯一可写状态；保留 `task.progress.status = ...` 的既有写法
+     */
+    private readonly _progress = reactive<Progress>({
+        total: -1,
+        finished: -1,
+        status: 'queue',
+    });
+
+    /**
+     * 单飞：一次 run 的完整 Promise
+     */
+    private _running: Promise<void> | null = null;
+
+    /**
+     * 供一键重试使用：首轮尝试 settle 时 resolve（后台自动重试仍继续）
+     */
+    private _firstSettled: (() => void) | null = null;
+
+    constructor(parent: Nullable<BaseResourceTask>, target: DownloadTarget) {
+        super();
+        this.parent = parent ?? null;
+        this.target = markRaw(target);
+        this.name = target.path;
+        this.state.phase = 'ready';
+    }
+
+    public get progress(): Progress {
+        return this._progress;
+    }
+
+    /**
+     * 一次传输；失败必须 throw，由 {@link run} 统一分类/落态
+     */
+    protected abstract doRun(): Promise<void>;
+
+    /**
+     * 终止底层传输；不应该改动任务状态（由 {@link abort} 负责）
+     * @param deleteFiles 是否删除已下载文件
+     * @param wasSettled 调用 abort 前是否已经是终态（complete/error）
+     */
+    protected abstract doAbort(deleteFiles: boolean, wasSettled: boolean): Promise<void>;
+
+    /**
+     * 是否有一次传输正在进行（供子类判断是否需要中断）
+     */
+    protected get busy(): boolean {
+        return this._running !== null;
+    }
+
+    /**
+     * 默认不打断（不支持中断的 provider 保持此实现）
+     */
+    protected doInterrupt(): boolean {
+        return false;
+    }
+
+    /**
+     * 被打断后回到“错误”状态（叶子本来就在错误列表里）
+     */
+    protected override restoreProgressAfterInterrupt(): void {
+        this._progress.status = 'error';
+    }
+
+    public async run(): Promise<void> {
+        if (this.state.disposed || this.aborted) return;
+        return this._running ??= this.runLoop().finally(() => {
+            this._running = null;
+        });
+    }
+
+    /**
+     * 只执行一次尝试  
+     * - `oneShot`：一次性重试，失败即停，不再按 `autoRetry` 续命（一键重试）
+     * - 否则：首轮失败后按策略排后台定时器继续重试，本方法在首轮落定时就返回
+     */
+    public async retryOnce(onlyRetryable: boolean = true, oneShot: boolean = false): Promise<void> {
+        if (
+            onlyRetryable
+            && this._progress.status === 'error'
+            && this.state.error
+            && !this.state.error.retryable
+        ) return;
+
+        cancelRetry(this.id);
+        await this._running;
+
+        // 记录重试前的错误：被打断时恢复，避免留下“被中断”这种假错误
+        this.lastErrorBeforeAttempt = this.state.error;
+        this.clearInterrupt();
+        this.resetForRetry();
+
+        const { promise, resolve } = Promise.withResolvers<void>();
+        this._firstSettled = resolve;
+        this._running = this.runLoop(oneShot).finally(() => {
+            this._running = null;
+        });
+        await promise;
+    }
+
+    private settleFirst(): void {
+        const resolve = this._firstSettled;
+        this._firstSettled = null;
+        resolve?.();
+    }
+
+    private resetForRetry(): void {
+        this.state.intent = 'none';
+        this.state.attempt = 0;
+        this.state.maxRetries = 0;
+        this.state.error = null;
+        this.state.retryAt = null;
+        this.state.retrying = false;
+        this._progress.status = 'queue';
+        this._progress.total = -1;
+        this._progress.finished = -1;
+    }
+
+    /**
+     * 由 provider 在“真正开始传输/占用队列槽位后”调用  
+     * 排队等待期间保持 `queue`，避免所有排队任务都显示成 downloading
+     */
+    protected markOngoing(): void {
+        if (this.aborted || this.state.disposed) return;
+        this._progress.status = 'ongoing';
+    }
+
+    /**
+     * 传输循环  
+     * @param oneShot 一次性模式：失败即停，不读 `autoRetry`、不排后台重试
+     */
+    private async runLoop(oneShot: boolean = false): Promise<void> {
+        if (this.state.disposed || this.aborted) {
+            this.settleFirst();
+            return;
+        }
+
+        this.state.started = true;
+
+        for (;;) {
+            if (this.state.disposed || this.aborted) {
+                this.settleFirst();
+                return;
+            }
+
+            this.state.attempt++;
+            this.state.retrying = true;
+            this.state.retryAt = null;
+            // 先保持 queue；doRun 真正开始传输时再调用 markOngoing()
+            this._progress.status = 'queue';
+
+            try {
+                await this.doRun();
+
+                if (this.aborted) {
+                    this._progress.status = 'aborted';
+                    this.state.retrying = false;
+                    this.settleFirst();
+                    return;
+                }
+
+                this._progress.status = 'complete';
+                this.state.error = null;
+                this.state.retrying = false;
+                this.settleFirst();
+                return;
+            } catch (err) {
+                if (this.aborted) {
+                    this._progress.status = 'aborted';
+                    this.state.retrying = false;
+                    this.settleFirst();
+                    return;
+                }
+
+                // 被“取消一键重试”主动打断：恢复原错误，不记新的失败
+                if (this.didInterrupt()) {
+                    this.restoreErrorAfterInterrupt();
+                    this.settleFirst();
+                    return;
+                }
+
+                const error = classifyError(err);
+                this.state.error = error;
+                this._progress.status = 'error';
+
+                // 一次性模式下额度视为 0：本次失败即为最终结果
+                const maxRetries = oneShot ? 0 : defaultRetryPolicy.maxRetries();
+                this.state.maxRetries = maxRetries;
+                const retriesUsed = this.state.attempt - 1;
+
+                if (!error.retryable || (maxRetries >= 0 && retriesUsed >= maxRetries)) {
+                    this.state.retrying = false;
+                    this.state.retryAt = null;
+                    this.settleFirst();
+                    return;
+                }
+
+                const delay = defaultRetryPolicy.delayFor(this.state.attempt, error);
+                this.state.retryAt = defaultRetryPolicy.now() + delay;
+                // 首轮已落定：后台继续重试，一键重试的报告不需要等无限重试
+                this.settleFirst();
+                const cancelled = await waitForRetry(this.id, delay);
+
+                if (cancelled || this.state.disposed || this.aborted) {
+                    this.state.retrying = false;
+                    this.state.retryAt = null;
+                    this.settleFirst();
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * 手动重试：取消退避、重置 attempt、立即执行首轮；之后仍按策略继续
+     */
+    public async retry(): Promise<void> {
+        if (this._progress.status !== 'error' && !this.state.retrying) return;
+
+        cancelRetry(this.id);
+        await this._running;
+
+        this.resetForRetry();
+        await this.run();
+    }
+
+    /**
+     * 重置并从头执行
+     */
+    public async restart(deleteFiles: boolean = false): Promise<void> {
+        await this.abort(deleteFiles);
+        this.reset();
+        await this.run();
+    }
+
+    public reset(): void {
+        cancelRetry(this.id);
+        this.state.intent = 'none';
+        this.state.started = false;
+        this.state.attempt = 0;
+        this.state.maxRetries = 0;
+        this.state.error = null;
+        this.state.retryAt = null;
+        this.state.retrying = false;
+
+        this._progress.status = 'queue';
+        this._progress.total = -1;
+        this._progress.finished = -1;
+    }
+
+    public async abort(deleteFiles: boolean = false): Promise<void> {
+        const wasSettled = this._progress.status === 'complete' || this._progress.status === 'error';
+
+        this.state.intent = 'abort';
+        this.state.retryAt = null;
+        this.state.retrying = false;
+        this._progress.status = 'aborted';
+        cancelRetry(this.id);
+
+        try {
+            await this.doAbort(deleteFiles, wasSettled);
+        } catch (err) {
+            console.error('file task abort failed', this.name, err);
+        }
+
+        await this._running;
+    }
+
+    public abstract pause(): PromiseOrRaw<unknown>;
+    public abstract unpause(): PromiseOrRaw<unknown>;
+}
+
+/**
+ * 资源任务：递归容器  
+ * 持有 site adapter 产出的{@link Resource}，初始化时经`expand`展开并构建子任务树，执行时递归运行子任务  
+ * 容器状态完全由子任务派生，不再由子任务反向写入
+ */
+export class BaseResourceTask extends BaseTask {
+    public readonly type = 'resource' as const;
+    public readonly provider: string;
+    public readonly resource: Resource;
+    public init: Promise<void> = Promise.resolve();
+    public parent: Nullable<BaseResourceTask> = null;
+    public subTasks: TaskLike[] = reactive([]);
 
     private options: ResourceTaskOptions;
+    private _running: Promise<void> | null = null;
+
+    /**
+     * 容器进度：构造时创建一次，只读派生  
+     * 通过 `toRaw(this)` 访问，避免实例被意外放进 reactive 容器时 computed 被解包
+     */
+    private readonly _progress: ComputedRef<Progress> = computed<Progress>(() => {
+        const status = deriveContainerStatus(this.state, this.subTasks);
+        const ready = this.state.phase === 'ready';
+        return {
+            status,
+            total: ready ? this.subTasks.length : -1,
+            finished: ready
+                ? this.subTasks.filter(task => task.progress.status === 'complete').length
+                : -1,
+        };
+    });
 
     constructor(parent: Nullable<BaseResourceTask>, resource: Resource, options: ResourceTaskOptions) {
+        super();
         this.parent = parent ?? null;
-        this.resource = resource;
+        this.resource = markRaw(resource);
         this.options = options;
         this.provider = options.provider;
 
@@ -75,22 +523,74 @@ export class BaseResourceTask {
         this.init = this.expandAndBuild();
     }
 
+    public get progress(): Readonly<Progress> {
+        return (toRaw(this) as this)._progress.value;
+    }
+
+    /**
+     * 当前展开请求的控制器；仅在展开进行中存在
+     */
+    private expandController: AbortController | null = null;
+
+    /**
+     * 中断展开请求与本子树里正在进行的尝试  
+     * 展开不支持 signal 的站点会忽略中断，退回“等这次展开结束”
+     */
+    protected doInterrupt(): boolean {
+        let interrupted = false;
+
+        if (this.expandController) {
+            this.expandController.abort();
+            interrupted = true;
+        }
+
+        for (const child of this.subTasks) {
+            if (child.interrupt()) interrupted = true;
+        }
+
+        return interrupted;
+    }
+
+    /**
+     * 展开被打断后回到“展开失败”，错误恢复为重试前的那一个
+     */
+    protected override restoreProgressAfterInterrupt(): void {
+        this.state.phase = 'failed';
+    }
+
     /**
      * 展开资源并构建子任务树  
-     * 展开失败时任务进入`'error'`状态（可通过`retry`重新展开）
+     * 展开失败时进入 `phase='failed'`；`retry()` 会重新展开
      */
     private async expandAndBuild(): Promise<void> {
+        this.state.attempt++;
+        this.state.retrying = true;
+        this.state.retryAt = null;
+        this.state.phase = 'expanding';
+
+        const controller = new AbortController();
+        this.expandController = controller;
+        // 清掉上一轮残留的中断标记，避免把真实的展开失败误判成“被打断”
+        this.clearInterrupt();
+
         try {
             // 展开资源（填充 name/meta/files/children）
-            await this.options.expand(this.resource);
+            await this.options.expand(this.resource, controller.signal);
+
+            // 取消/移除期间不再构建子树
+            if (this.state.disposed || this.aborted) {
+                this.state.retrying = false;
+                return;
+            }
 
             // 设置名称
             this.name = this.resource.name ?? null;
 
             // 构建文件子任务
             const metaChain = this.metaChain();
+            const nextTasks: TaskLike[] = [];
             this.resource.files?.forEach((file, i) => {
-                this.subTasks.push(this.options.fileTaskFactory(
+                nextTasks.push(this.options.fileTaskFactory(
                     this,
                     buildDownloadTarget(file, metaChain, i + 1, this.options.template),
                 ));
@@ -98,16 +598,27 @@ export class BaseResourceTask {
 
             // 构建子资源任务（递归）
             this.resource.children?.forEach(child => {
-                this.subTasks.push(new BaseResourceTask(this, child, this.options));
+                nextTasks.push(new BaseResourceTask(this, child, this.options));
             });
 
-            // 设置进度
-            this.progress.total = this.subTasks.length;
-            this.progress.finished = 0;
+            this.subTasks.splice(0, this.subTasks.length, ...nextTasks);
+            this.state.phase = 'ready';
+            this.state.error = null;
+            this.state.retrying = false;
         } catch (err) {
-            // 展开失败：任务进入错误状态，可重试
-            this.progress.status = 'error' as Status;
+            // 被“取消一键重试”打断：恢复原错误，不记新的失败
+            if (this.didInterrupt()) {
+                this.restoreErrorAfterInterrupt();
+                return;
+            }
+
+            // 展开失败：由派生状态暴露 error，可重试
+            this.state.error = classifyError(err);
+            this.state.phase = 'failed';
+            this.state.retrying = false;
             console.error('resource expand failed', err);
+        } finally {
+            if (this.expandController === controller) this.expandController = null;
         }
     }
 
@@ -125,62 +636,92 @@ export class BaseResourceTask {
     }
 
     /**
-     * 开始执行任务：递归运行所有子任务并聚合状态
+     * 开始执行任务：递归运行所有子任务
      */
-    async run(): Promise<void> {
-        // 防止重复运行；展开失败的任务需先重试
-        if (this.progress.status === 'ongoing' || this.progress.status === 'error') return;
+    public async run(): Promise<void> {
+        if (this.state.disposed || this.aborted) return;
+        return this._running ??= this.runInternal().finally(() => {
+            this._running = null;
+        });
+    }
 
-        const { promise, resolve } = Promise.withResolvers<void>();
-        this.runPromise = promise;
+    private async runInternal(): Promise<void> {
+        await this.ensureExpanded();
 
-        // 确保资源已展开
-        await this.init;
-        if ((this.progress.status as Status) === 'error') return;
+        if (
+            this.phase !== 'ready'
+            || this.aborted
+            || this.state.disposed
+        ) return;
 
-        // 运行所有子任务
-        this.progress.status = 'ongoing' as Status;
-        this.progress.finished = 0;
-        this.progress.total = this.subTasks.length;
+        this.state.started = true;
+
         await Promise.allSettled(this.subTasks.map(subTask =>
-            // 子任务内部已处理错误，这里不应再抛错（除非是代码错误）
-            Promise.resolve(subTask.run()).then(
-                () => subTask.progress.status === 'complete' && this.progress.finished++
-            )
+            // 子任务自身处理错误；这里只负责编排
+            isRunnable(subTask) ? subTask.run() : undefined,
         ));
+    }
 
-        // 设置任务状态
-        this.progress.status =
-            this.progress.status === 'aborted' ?
-                'aborted' :
-                this.hasTaskStatus('error') ?
-                    'error' :
-                    'complete';
+    /**
+     * 确保资源已展开；展开失败后返回，由 retry 重新展开
+     */
+    private async ensureExpanded(): Promise<void> {
+        if (this.phase === 'ready') return;
 
-        // 运行完毕，resolve runPromise
-        resolve();
+        if (this.phase === 'init') {
+            this.init = this.expandAndBuild();
+        }
+
+        await this.init;
+
+        // 展开失败：按 autoRetry 退避重试；容器自身错误只影响 expand
+        while (this.phase === 'failed' && !this.aborted && !this.state.disposed) {
+            const error = this.state.error;
+            const maxRetries = defaultRetryPolicy.maxRetries();
+            this.state.maxRetries = maxRetries;
+            const retriesUsed = Math.max(0, this.state.attempt - 1);
+
+            if (!error?.retryable || (maxRetries >= 0 && retriesUsed >= maxRetries)) return;
+
+            const delay = defaultRetryPolicy.delayFor(this.state.attempt, error);
+            this.state.retryAt = defaultRetryPolicy.now() + delay;
+            this.state.retrying = true;
+            const cancelled = await waitForRetry(this.id, delay);
+
+            if (cancelled || this.aborted || this.state.disposed) {
+                this.state.retrying = false;
+                this.state.retryAt = null;
+                return;
+            }
+
+            this.state.retryAt = null;
+            this.state.error = null;
+            this.state.phase = 'init';
+            this.init = this.expandAndBuild();
+            await this.init;
+        }
     }
 
     /**
      * 暂停任务  
      * 仅当当前provider支持`pause`feature时有效，否则抛出{@link FeatureNotSupportedError}
      */
-    pause(): PromiseOrRaw<unknown> {
+    public pause(): PromiseOrRaw<unknown> {
         if (!this.options.features.includes('pause'))
             throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider as ProviderType);
 
-        return Promise.allSettled(this.subTasks.map(subTask => Promise.resolve(subTask.pause())))
-            .then(() => { this.progress.status = 'paused'; });
+        this.state.intent = 'pause';
+        return Promise.allSettled(this.subTasks.map(subTask => Promise.resolve(subTask.pause())));
     }
 
     /**
      * 取消暂停任务
      */
-    unpause(): PromiseOrRaw<unknown> {
+    public unpause(): PromiseOrRaw<unknown> {
         if (!this.options.features.includes('pause'))
             throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider as ProviderType);
 
-        this.progress.status = 'ongoing';
+        this.state.intent = 'none';
         return Promise.allSettled(this.subTasks.map(subTask => Promise.resolve(subTask.unpause())));
     }
 
@@ -189,57 +730,148 @@ export class BaseResourceTask {
      * 级联终止所有子任务
      * @param deleteFiles 是否删除该任务已下载的文件
      */
-    async abort(deleteFiles: boolean = false): Promise<void> {
-        if (this.progress.status !== 'queue' && this.progress.status !== 'ongoing') return;
+    public async abort(deleteFiles: boolean = false): Promise<void> {
+        this.state.intent = 'abort';
+        this.state.retryAt = null;
+        this.state.retrying = false;
+        cancelRetrySubtree(this);
 
-        // 首先设置为aborted状态
-        this.progress.status = 'aborted';
-        // 然后终止所有子任务
         await Promise.allSettled(this.subTasks.map(subTask => Promise.resolve(subTask.abort(deleteFiles))));
-        // 等待本次run执行完毕后返回
-        await this.runPromise;
+        await this._running;
     }
 
     /**
      * 重试任务  
+     * - 展开失败：重新展开并执行
      * - 子任务存在错误：重试所有失败的子任务
-     * - 展开阶段失败（无子任务）：重新展开并执行
      */
-    async retry(): Promise<void> {
-        if (this.progress.status !== 'error') return;
-
-        const failed = this.subTasks.filter(subTask => subTask.progress.status === 'error');
-
-        // 展开阶段失败：重新展开
-        if (failed.length === 0) {
-            this.progress.status = 'init' as Status;
+    public async retry(): Promise<void> {
+        // 展开失败：手动重试应重新获得完整的 autoRetry 额度
+        if (this.state.phase === 'failed') {
+            cancelRetry(this.id);
+            await this._running;
+            this.state.intent = 'none';
+            this.state.error = null;
+            this.state.attempt = 0;
+            this.state.retryAt = null;
+            this.state.retrying = false;
             this.subTasks.splice(0, this.subTasks.length);
+            this.state.phase = 'init';
             this.init = this.expandAndBuild();
             await this.init;
-            if ((this.progress.status as Status) === 'error') return;
-            await this.run();
+
+            if (this.phase === 'ready') await this.run();
             return;
         }
 
-        // 子任务失败：重试失败部分
-        this.progress.status = 'ongoing' as Status;
-        await Promise.allSettled(failed.map(subTask => Promise.resolve(subTask.retry())));
+        if (this.progress.status !== 'error') return;
 
-        // 更新父级任务进度
-        if (this.parent) {
-            const progress = this.parent.progress;
-            progress.finished++;
-            if (progress.finished === progress.total)
-                progress.status = 'complete';
+        const failed = this.subTasks.filter(subTask => subTask.progress.status === 'error');
+        await Promise.allSettled(failed.map(subTask => Promise.resolve(subTask.retry())));
+    }
+
+    /**
+     * 只执行一次重试（一键重试报告用）  
+     * @param onlyRetryable 是否跳过不可重试项
+     * @param oneShot 一次性模式：失败即停，不再按 `autoRetry` 续命
+     */
+    public async retryOnce(onlyRetryable: boolean = true, oneShot: boolean = false): Promise<void> {
+        // 展开失败：先重试一次 expand，再把新子任务纳入首轮
+        if (this.state.phase === 'failed') {
+            if (onlyRetryable && this.state.error && !this.state.error.retryable) return;
+
+            cancelRetry(this.id);
+            await this._running;
+            // 记录重试前的错误：展开被打断时恢复
+            this.lastErrorBeforeAttempt = this.state.error;
+            this.clearInterrupt();
+            this.state.intent = 'none';
+            this.state.error = null;
+            this.state.attempt = 0;
+            this.state.retryAt = null;
+            this.state.retrying = false;
+            this.subTasks.splice(0, this.subTasks.length);
+            this.state.phase = 'init';
+            this.init = this.expandAndBuild();
+            await this.init;
+
+            if (this.phase === 'ready') {
+                this.state.started = true;
+                await Promise.allSettled(this.subTasks.map(subTask => subTask.retryOnce(onlyRetryable, oneShot)));
+            }
+            return;
         }
+
+        const status = this.progress.status;
+
+        // 新展开的子树（queue）还没有首次尝试：纳入首轮
+        if (status === 'queue' || status === 'init') {
+            this.state.started = true;
+            await Promise.allSettled(this.subTasks.map(subTask => subTask.retryOnce(onlyRetryable, oneShot)));
+            return;
+        }
+
+        if (status !== 'error') return;
+
+        const failed = this.subTasks.filter(subTask => subTask.progress.status === 'error');
+        await Promise.allSettled(failed.map(subTask => subTask.retryOnce(onlyRetryable, oneShot)));
+    }
+
+    /**
+     * 重置整棵子树并从头执行
+     */
+    public async restart(deleteFiles: boolean = false): Promise<void> {
+        await this.abort(deleteFiles);
+
+        // 若还在展开，等待展开结束（abort 会把 intent 置为 abort，expand 后不会再建子树）
+        await this.init.catch(() => undefined);
+
+        this.reset();
+        await this.run();
+    }
+
+    public reset(): void {
+        cancelRetry(this.id);
+        this.state.intent = 'none';
+        this.state.started = false;
+        this.state.attempt = 0;
+        this.state.maxRetries = 0;
+        this.state.error = null;
+        this.state.retryAt = null;
+        this.state.retrying = false;
+
+        if (
+            this.state.phase === 'failed'
+            || this.state.phase === 'expanding'
+            || this.state.phase === 'init'
+        ) {
+            // 需要重新展开；run -> ensureExpanded 会创建新的 init
+            this.subTasks.splice(0, this.subTasks.length);
+            this.state.phase = 'init';
+            this.init = Promise.resolve();
+            return;
+        }
+
+        for (const subTask of this.subTasks) subTask.reset();
     }
 
     /**
      * 检查所有subTasks中是否存在给定状态的task
      */
-    hasTaskStatus(status: Progress['status']): boolean {
+    public hasTaskStatus(status: Status): boolean {
         return this.subTasks.some(subTask => subTask.progress.status === status);
     }
+}
+
+/**
+ * 子任务是否可以交给 run()
+ * - `init/queue`：尚未执行
+ * - `ongoing`：可能仍在 expand（资源子任务）或已经在跑；run() 是单飞的，重复调用安全
+ * 注意：不能把 `ongoing` 排除，否则父任务在子资源 expand 期间启动 run 会永久跳过这些子资源
+ */
+function isRunnable(task: TaskLike): boolean {
+    const status = task.progress.status;
+    return status === 'init' || status === 'queue' || status === 'ongoing';
 }
 
 /**
@@ -261,59 +893,4 @@ function buildDownloadTarget(
         path,
         ...(file.kind === 'download' ? { url: file.url } : { data: file.data }),
     };
-}
-
-/**
- * 文件任务（叶子）：下载或保存单个文件  
- * 由各provider子类实现具体执行逻辑（浏览器下载/FSA流式写入/Aria2 RPC等）
- */
-export abstract class BaseFileTask {
-    public readonly id: string = uuid();
-    public readonly type = 'file' as const;
-    public abstract provider: string;
-    public name: string;
-    public progress = reactive<Progress>({
-        total: -1,
-        finished: -1,
-        status: 'queue',
-    });
-    public init: Promise<void> = Promise.resolve();
-    public parent: Nullable<BaseResourceTask> = null;
-    public subTasks: TaskLike[] = [];
-    public target: DownloadTarget;
-
-    constructor(parent: Nullable<BaseResourceTask>, target: DownloadTarget) {
-        this.parent = parent ?? null;
-        this.target = target;
-        // 展示文件名模板编译后的最终路径（即实际保存的文件名）
-        this.name = target.path;
-    }
-
-    /**
-     * 开始下载/保存文件  
-     * 返回一个完成时resolve的Promise
-     */
-    abstract run(): PromiseOrRaw<unknown>;
-
-    /**
-     * 暂停任务  
-     * 不支持的provider应抛出{@link FeatureNotSupportedError}
-     */
-    abstract pause(): PromiseOrRaw<unknown>;
-
-    /**
-     * 取消暂停任务
-     */
-    abstract unpause(): PromiseOrRaw<unknown>;
-
-    /**
-     * 终止任务
-     * @param deleteFiles 是否删除该任务已下载的文件
-     */
-    abstract abort(deleteFiles?: boolean): PromiseOrRaw<unknown>;
-
-    /**
-     * 重试任务
-     */
-    abstract retry(): PromiseOrRaw<unknown>;
 }

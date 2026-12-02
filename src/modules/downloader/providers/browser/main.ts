@@ -1,15 +1,15 @@
-import { download, logger as globalLogger, Nullable, Queue, saveAs } from "@/utils/main.js";
+import { download, Nullable, Queue, saveAs } from "@/utils/main.js";
 import { BaseFileTask, BaseResourceTask } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask, Feature } from "../../types/base/provider.js";
 import { FeatureNotSupportedError } from "../../types/base/error.js";
 import { globalStorage } from "@/storage.js";
-import type { DownloadTarget, ExpandFn, Resource, Status } from "../../types/model.js";
+import type { DownloadTarget, ExpandFn, Resource } from "../../types/model.js";
 import type { ProviderType } from "../../types/base/provider.js";
 import { onModuleRegistered, registerGroup } from "@/modules/settings/main.js";
 import i18n, { i18nKeys } from "@/i18n/main.js";
 import { computed } from "vue";
+import { createProgressThrottler } from "../../utils/throttle.js";
 
-const logger = globalLogger.withPath('downloader', 'provider', 'browser');
 const storage = globalStorage.withKeys('downloader');
 const t = i18n.global.t;
 
@@ -17,10 +17,12 @@ const t = i18n.global.t;
  * BrowserProvider 全局共享文件下载队列
  */
 const queueFile = new Queue({
-    max: storage.get('concurrent'),
+    max: Math.max(1, Number(storage.get('concurrent')) || 1),
     sleep: 0,
 });
-storage.watch('concurrent', (_key, _oldVal, newVal, _remote) => queueFile.updateConfig({ max: newVal }));
+storage.watch('concurrent', (_key, _oldVal, newVal, _remote) => queueFile.updateConfig({
+    max: Math.max(1, Number(newVal) || 1),
+}));
 
 // 设置
 const $settings = i18nKeys.$downloader.$provider.$browser.$settings;
@@ -45,88 +47,82 @@ export class BrowserFileTask extends BaseFileTask {
      */
     private controller: AbortController = new AbortController();
 
-    /**
-     * 一个run过程中pending、run完毕后resolve的Promise  
-     * 用于等待run执行完毕  
-     * 注意：此Promise和直接调用`run`返回的Promise不是同一个
-     */
-    private runPromise: Promise<void> = Promise.resolve();
-
-    private logger = logger.withPath('BrowserFileTask');
-
     constructor(parent: Nullable<BaseResourceTask>, target: DownloadTarget) {
         super(parent, target);
-        this.progress.status = 'queue';
     }
 
     /**
-     * 开始下载/保存文件
+     * 一次传输：内存资源直接保存，网络资源经队列下载
      */
-    async run(): Promise<void> {
-        if (this.progress.status === 'ongoing') {
-            this.logger.simple('Error', 'calling run while status is ongoing');
-            return;
-        }
+    protected async doRun(): Promise<void> {
+        if (this.aborted) return;
 
         // 内存资源：直接保存
         if (this.target.kind === 'save') {
-            this.progress.status = 'ongoing' as Status;
-            this.progress.finished = 0;
+            this.markOngoing();
             this.progress.total = 1;
+            this.progress.finished = 0;
 
             await saveAs(this.target.data!, this.target.path);
 
+            if (this.aborted) return;
             this.progress.finished = 1;
-            this.progress.status = 'complete';
             return;
         }
 
         // 网络资源：排队下载
-        const { promise, resolve } = Promise.withResolvers<void>();
-        this.runPromise = promise;
-
-        // 提供abort方法
-        // 更新AbortSignal
+        // 提供abort方法；更新AbortSignal
         if (this.controller.signal.aborted) this.controller = new AbortController();
         const currentRunSignal = this.controller.signal;
 
-        // 排队下载文件
+        // 进度节流：高频 onprogress 合并，结束时 flush
+        const progress = createProgressThrottler((total, finished) => {
+            this.progress.total = total;
+            this.progress.finished = finished;
+        });
+
         await queueFile.enqueue(async () => {
             // 排队期间可能已被终止：直接放弃执行
-            if ((this.progress.status as Status) === 'aborted') return;
-            this.progress.status = 'ongoing' as Status;
+            if (this.aborted) return;
+
+            this.markOngoing();
             this.progress.total = this.progress.finished = -1;
 
-            // 带错误处理地下载文件
-            try {
-                // 下载文件
-                await download({
-                    url: this.target.url!,
-                    name: this.target.path,
-                    onprogress: e => {
-                        // 取消下载后可能仍会收到进度回调（取决于下载器实现），照常更新进度即可
-                        this.progress.total = (e.total ?? e.totalSize ?? -1) || -1;
-                        this.progress.finished = (e.done ?? e.loaded ?? -1) || -1;
-                    }
-                }, currentRunSignal);
-
-                // 如果任务没有被取消，那就意味着任务成功完成了
-                if ((this.progress.status as Status) !== 'aborted') {
-                    // 设置任务完成状态
-                    this.progress.status = 'complete';
-                    // onprogress未必能保证任务完成时一定会以一个100%进度的回调结尾，因此这里需要手动设置任务进度
-                    this.progress.finished = this.progress.total;
+            await download({
+                url: this.target.url!,
+                name: this.target.path,
+                // 重试必须覆盖同名文件，否则会生成 a (1).jpg 之类的副本
+                conflictAction: 'overwrite',
+                // 长时间没有 onprogress 视为连接卡死，释放队列槽位
+                inactivityTimeoutMs: 60_000,
+                onprogress: e => {
+                    // 取消下载后可能仍会收到进度回调（取决于下载器实现），照常更新进度即可
+                    progress.update(
+                        (e.total ?? e.totalSize ?? -1) || -1,
+                        (e.done ?? e.loaded ?? -1) || -1,
+                    );
                 }
-            } catch (err) {
-                console.log('err', err);
-                // 下载出错，设置任务状态
-                if ((this.progress.status as Status) !== 'aborted')
-                    this.progress.status = 'error';
-            }
-        }, currentRunSignal).catch(() => {});
+            }, currentRunSignal);
 
-        // 下载完毕，resolve runPromise
-        resolve();
+            if (this.aborted) return;
+            progress.flush();
+            // onprogress未必能保证任务完成时一定会以一个100%进度的回调结尾，因此这里需要手动设置任务进度
+            this.progress.finished = this.progress.total;
+        }, currentRunSignal);
+    }
+
+    protected async doAbort(_deleteFiles: boolean, _wasSettled: boolean): Promise<void> {
+        this.controller.abort();
+    }
+
+    /**
+     * 中断本次下载（一键重试的取消），不改变任务状态  
+     * 下次 doRun 会自动重建已中止的 controller
+     */
+    protected doInterrupt(): boolean {
+        if (!this.busy) return false;
+        this.controller.abort();
+        return true;
     }
 
     /**
@@ -141,41 +137,6 @@ export class BrowserFileTask extends BaseFileTask {
      */
     unpause(): unknown {
         throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider);
-    }
-
-    /**
-     * 终止任务  
-     * 浏览器下载无法删除已下载文件，`deleteFiles`参数无效果
-     */
-    async abort(_deleteFiles: boolean = false): Promise<void> {
-        if (this.progress.status !== 'queue' && this.progress.status !== 'ongoing') return;
-        // 首先设置为aborted状态
-        this.progress.status = 'aborted';
-        // 然后立即发送abort信号
-        this.controller?.abort();
-        // 等待本次run执行完毕后返回
-        await this.runPromise;
-    }
-
-    /**
-     * 重试任务  
-     * 重新下载当前文件
-     */
-    async retry(): Promise<void> {
-        // 如果没有错误就什么都不干
-        if (this.progress.status !== 'error') return;
-
-        // 重试
-        await this.abort(false);
-        await this.run();
-
-        // 设置父级任务状态
-        if (this.parent) {
-            const progress = this.parent.progress;
-            progress.finished++;
-            if (progress.finished === progress.total)
-                progress.status = 'complete';
-        }
     }
 }
 

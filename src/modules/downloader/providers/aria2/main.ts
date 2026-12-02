@@ -5,7 +5,8 @@ import { globalStorage, makeStorageRef } from "@/storage.js";
 import { onModuleRegistered, registerGroup, registerItem } from "@/modules/settings/main.js";
 import i18n, { i18nKeys } from "@/i18n/main.js";
 import { open, createWebSocket, createHTTP, Aria2RpcWebSocketUrl, Aria2RpcHTTPUrl, Aria2ServerVersion, OpenOptions, close, Conn } from "maria2";
-import { buildPath, path2DirFile, ARIA2_STATUS_MAP, Aria2Status } from "./utils.js";
+import { buildPath, path2DirFile, ARIA2_STATUS_MAP, Aria2Status, aria2ErrorToTransport } from "./utils.js";
+import { TransportError } from "@/utils/types/errors.js";
 import { Aria2IntervalCallsManager } from "../../utils/main.js";
 import mitt from "mitt";
 import { computed, watch } from "vue";
@@ -195,57 +196,96 @@ watch(() => ({
 export class Aria2FileTask extends BaseFileTask {
     public provider: ProviderType = 'aria2';
 
-    private logger = logger.withPath('Aria2FileTask');
     private gid?: string;
     private emmiter = mitt<{
         abort: void;
+        /** 一键重试被取消：停轮询并以中断退出本轮（不改变任务状态） */
+        interrupt: void;
     }>();
+
+    /**
+     * 中断请求是否早于 gid 就绪（addUri 尚未返回，此时还没有可 remove 的远端任务）
+     */
+    private interruptRequested = false;
 
     constructor(parent: Nullable<BaseResourceTask>, target: DownloadTarget) {
         super(parent, target);
-        this.progress.status = 'queue';
     }
 
     /**
-     * 开始下载/保存文件
+     * 一次传输：创建 aria2 任务并轮询到终态
      */
-    async run(): Promise<void> {
+    protected async doRun(): Promise<void> {
+        if (this.aborted) return;
+        // 清掉上一次遗留的中断标记，避免误伤本轮
+        this.interruptRequested = false;
+        this.markOngoing();
+
         // 内存资源（如文字内容）：aria2无法保存本地数据，回退到浏览器保存
         if (this.target.kind === 'save') {
-            this.progress.status = 'ongoing';
-            this.progress.finished = 0;
             this.progress.total = 1;
+            this.progress.finished = 0;
 
             await saveAs(this.target.data!, this.target.path);
 
-            this.progress.finished = 1;
-            this.progress.status = 'complete';
+            if (!this.aborted) this.progress.finished = 1;
             return;
         }
 
         if (!aria2) {
-            this.logger.simple('Error', 'Aria2 not initialized. Check if aria2 provider is the active provider.');
-            return;
+            throw new TransportError('network', 'Aria2 not initialized. Check if aria2 provider is the active provider.');
         }
-        if (this.progress.status === 'ongoing') {
-            this.logger.simple('Error', 'calling run while status is ongoing');
-            return;
-        }
-        this.progress.status = 'ongoing';
 
-        // 下载完成时resolve的Promise
-        const { resolve, promise } = Promise.withResolvers<void>();
+        // 构建保存路径
+        const userDir = providerStorage.get('dir');
+        let fullPath: string;
+        if (userDir) {
+            fullPath = buildPath(userDir, this.target.path);
+        } else {
+            // dir 为空时直接使用目标路径，避免 buildPath 在“无分隔符”时抛错
+            fullPath = this.target.path;
+        }
+        const { dir, file: out } = path2DirFile(fullPath);
+
+        const options: Record<string, string> = {
+            out,
+            // 应用层已经负责重试；关闭 aria2 内部重试，避免叠加
+            'max-tries': '1',
+            // 重试必须幂等：覆盖同名文件、不生成 file.1.jpg、允许续传
+            'allow-overwrite': 'true',
+            'auto-file-renaming': 'false',
+            'continue': 'true',
+        };
+        if (dir) options.dir = dir;
 
         // 创建Aria2任务
-        const userDir = providerStorage.get('dir');
-        const fullPath = buildPath(userDir, this.target.path);
-        const { dir, file: out } = path2DirFile(fullPath);
-        const gid: string = await aria2.sendRequest(
-            { method: 'aria2.addUri' },
-            [ this.target.url! ],
-            { dir, out }
-        );
+        let gid: string;
+        try {
+            gid = await aria2.sendRequest(
+                { method: 'aria2.addUri' },
+                [ this.target.url! ],
+                options,
+            );
+        } catch (err) {
+            const e = err as { code?: string; message?: string };
+            throw aria2ErrorToTransport(e?.code, e?.message ?? String(err));
+        }
         this.gid = gid;
+
+        // 取消发生在 addUri 之后、轮询注册之前：直接清理远端任务
+        if (this.aborted) {
+            await Promise.resolve(aria2.sendRequest({ method: 'aria2.remove' }, gid)).catch(() => undefined);
+            return;
+        }
+
+        // 中断早于 gid 就绪：远端任务已经建好，必须补一次 remove 再退出本轮
+        if (this.interruptRequested) {
+            this.interruptRequested = false;
+            await Promise.resolve(aria2.sendRequest({ method: 'aria2.remove' }, gid)).catch(() => undefined);
+            throw new DOMException('interrupted by bulk cancel', 'AbortError');
+        }
+
+        const { promise, resolve, reject } = Promise.withResolvers<void>();
 
         // 实时更新进度
         // 即使是WebSocket连接，服务端通知也没有进度通知，因此通过轮询更新进度
@@ -254,7 +294,7 @@ export class Aria2FileTask extends BaseFileTask {
                 methodName: 'aria2.tellStatus',
                 params: [
                     gid,
-                    ['status', 'totalLength', 'completedLength'],
+                    ['status', 'totalLength', 'completedLength', 'errorCode', 'errorMessage'],
                 ],
             },
             callback: (
@@ -262,27 +302,89 @@ export class Aria2FileTask extends BaseFileTask {
                     status: Aria2Status;
                     totalLength: number;
                     completedLength: number;
+                    errorCode?: string;
+                    errorMessage?: string;
                 }
             ) => {
                 // 更新到本地数据
-                this.progress.status = ARIA2_STATUS_MAP[status.status];
+                this.progress.status = ARIA2_STATUS_MAP[status.status] ?? 'ongoing';
                 this.progress.total = status.totalLength;
                 this.progress.finished = status.completedLength;
 
                 // 当下载不再进行时停止轮询
                 if (!['active', 'waiting', 'paused'].includes(status.status)) {
                     manager.remove(intervalTaskId);
-                    resolve();
+
+                    if (status.status === 'error') {
+                        reject(aria2ErrorToTransport(status.errorCode, status.errorMessage));
+                    } else if (status.status === 'removed') {
+                        this.state.intent = 'abort';
+                        resolve();
+                    } else {
+                        resolve();
+                    }
                 }
             },
+            onError: (err) => {
+                manager.remove(intervalTaskId);
+                const e = err as { code?: string; message?: string };
+                reject(aria2ErrorToTransport(e?.code, e?.message ?? String(err)));
+            },
         });
+
         // 当接收到abort事件时停止轮询
         this.emmiter.on('abort', () => {
             manager.remove(intervalTaskId);
             resolve();
         });
 
+        // 一键重试被取消：停轮询并以中断异常退出本轮，任务仍是原来的错误
+        this.emmiter.on('interrupt', () => {
+            this.interruptRequested = false;
+            manager.remove(intervalTaskId);
+            reject(new DOMException('interrupted by bulk cancel', 'AbortError'));
+        });
+
+        // 中断发生在监听器注册之前：补发一次，避免漏掉中断
+        if (this.interruptRequested) {
+            this.interruptRequested = false;
+            this.emmiter.emit('interrupt');
+        }
+
         return promise;
+    }
+
+    protected async doAbort(_deleteFiles: boolean, _wasSettled: boolean): Promise<void> {
+        // 先广播，保证即使没有 gid/aria2 不可用/RPC 失败，doRun 的轮询也能退出
+        this.emmiter.emit('abort');
+
+        if (!aria2 || !this.gid) return;
+
+        try {
+            await aria2.sendRequest({ method: 'aria2.remove' }, this.gid);
+        } catch (err) {
+            logger.simple('Error', 'aria2 remove failed');
+            logger.asLevel('Error', err);
+        }
+    }
+
+    /**
+     * 中断本次下载（一键重试的取消）：停本地轮询并移除远端任务  
+     * 不改变任务状态，任务仍保留原来的错误
+     */
+    protected doInterrupt(): boolean {
+        if (!this.busy) return false;
+
+        // 记录中断：若此刻还没有 gid，doRun 拿到 gid 后会补一次 remove
+        this.interruptRequested = true;
+        this.emmiter.emit('interrupt');
+
+        if (aria2 && this.gid) {
+            void Promise.resolve(aria2.sendRequest({ method: 'aria2.remove' }, this.gid))
+                .catch(() => undefined);
+        }
+
+        return true;
     }
 
     /**
@@ -290,8 +392,7 @@ export class Aria2FileTask extends BaseFileTask {
      */
     async pause(): Promise<void> {
         if (!aria2) {
-            this.logger.simple('Error', 'Aria2 not initialized. Check if aria2 provider is the active provider.');
-            return;
+            throw new Error('Aria2 not initialized. Check if aria2 provider is the active provider.');
         }
         if (!this.gid) return;
 
@@ -306,8 +407,7 @@ export class Aria2FileTask extends BaseFileTask {
      */
     async unpause(): Promise<void> {
         if (!aria2) {
-            this.logger.simple('Error', 'Aria2 not initialized. Check if aria2 provider is the active provider.');
-            return;
+            throw new Error('Aria2 not initialized. Check if aria2 provider is the active provider.');
         }
         if (!this.gid) return;
 
@@ -315,52 +415,6 @@ export class Aria2FileTask extends BaseFileTask {
             { method: 'aria2.unpause' },
             this.gid,
         );
-    }
-
-    /**
-     * 终止任务
-     */
-    async abort(_deleteFiles: boolean = false): Promise<void> {
-        if (this.progress.status !== 'queue' && this.progress.status !== 'ongoing') return;
-        if (!aria2) {
-            this.logger.simple('Error', 'Aria2 not initialized. Check if aria2 provider is the active provider.');
-            return;
-        }
-        if (!this.gid) return;
-
-        // 通知Aira2服务端停止下载
-        await aria2.sendRequest(
-            { method: 'aria2.remove' },
-            this.gid,
-        );
-
-        // 广播abort事件
-        this.emmiter.emit('abort');
-
-        // 无需等待run运行完毕，接收到abort事件后run会静默退出且不更改任务status
-        // 设置停止状态
-        this.progress.status = 'aborted';
-    }
-
-    /**
-     * 重试任务  
-     * 重新下载当前文件
-     */
-    async retry(): Promise<void> {
-        // 如果没有错误就什么都不干
-        if (this.progress.status !== 'error') return;
-
-        // 重试
-        await this.abort(false);
-        await this.run();
-
-        // 设置父级任务状态
-        if (this.parent) {
-            const progress = this.parent.progress;
-            progress.finished++;
-            if (progress.finished === progress.total)
-                progress.status = 'complete';
-        }
     }
 }
 
@@ -371,7 +425,7 @@ export default class Aria2DownloadProvider extends BaseDownloadProvider {
     /**
      * 下载一个资源
      * @param resource 站点 adapter 解析出的资源
-     * @param expand 展开函数
+     * @param expand 站点 adapter 提供的展开函数
      * @param template 文件名模板
      * @returns 任务ID
      */

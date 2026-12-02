@@ -1,4 +1,5 @@
-import { requestJson, toast } from "@/utils/main.js";
+import { requestJsonWithStatus, toast } from "@/utils/main.js";
+import { TransportError } from "@/utils/types/errors.js";
 import { defineModule } from "../types.js";
 import type { GmXmlhttpRequestOption } from "$";
 import type { APIErrorResponse } from "./types/common.js";
@@ -28,36 +29,71 @@ const defaultOptions: ApiOptions = {
 
 /**
  * 发送api请求到当前站点服务器（站点无关：URL由站点adapter构造）
+ * @param request GM_xhr请求参数
+ * @param options 缓存等选项
+ * @param signal 可中止信号（一键重试取消时中断展开请求）
  * @returns response的Promise
  */
 export async function apiRequest<C = undefined>(
     request: GmXmlhttpRequestOption<'text', C>,
     options: ApiOptions = defaultOptions,
+    signal?: AbortSignal,
 ) {
-    // 检查是否可以使用缓存
-    if (options.cache && hasCache(request))
-        return JSON.parse(await getCache(request)!);
+    // 检查是否可以使用缓存；旧版本可能缓存过错误响应，命中错误响应就丢弃并重新请求
+    if (options.cache && hasCache(request)) {
+        const cached = JSON.parse(await getCache(request)!);
+        if (!isErrorResponse(cached)) return cached;
+        removeCache(request);
+    }
 
-    // 发送请求，并将请求缓存
-    const promise = requestJson(request);
-    const jsonTextPromise = promise.then(response => JSON.stringify(response));
+    // 发送请求，并将请求缓存（并发相同请求只执行第一个）
+    const promise = requestJsonWithStatus(request, signal);
+    const jsonTextPromise = promise.then(result => JSON.stringify(result.data));
     saveCache(request, jsonTextPromise);
 
     // 带错误处理地取得并处理响应
-    let response: any;
+    let result: { data: any; status: number; responseHeaders: string };
     try {
-        // 取得response，并更新缓存
-        response = await promise;
-        saveCache(request, JSON.stringify(response));
+        result = await promise;
     } catch (err) {
-        // 发生错误，清除缓存，并抛出错误
+        // 网络错误：清除缓存，并抛出错误
         removeCache(request);
         throw err;
     }
 
-    // 返回response
+    const response = result.data;
+
+    // API 业务错误（如 `{ error: 'Post not found.' }`）：不缓存，返回给调用方处理
+    // （保持既有 isErrorResponse 调用点契约；由站点 adapter 决定如何展示/抛出）
+    if (isErrorResponse(response)) {
+        removeCache(request);
+        // 附加 status，供调用方区分 404/5xx；不改变响应本身的 JSON 形状
+        Object.defineProperty(response, apiErrorStatus, {
+            value: result.status,
+            enumerable: false,
+            configurable: true,
+        });
+        return response;
+    }
+
+    // HTTP 错误：不要缓存错误响应
+    if (result.status >= 400) {
+        removeCache(request);
+        throw new TransportError('http', `HTTP ${result.status}`, {
+            status: result.status,
+            cause: result,
+        });
+    }
+
+    // 成功响应才写入最终缓存
+    saveCache(request, JSON.stringify(response));
     return response;
 }
+
+/**
+ * 附加在业务错误响应上的 HTTP status（非枚举，避免污染 API 数据）
+ */
+export const apiErrorStatus = Symbol('apiErrorStatus');
 
 /**
  * 判断API响应是否为错误响应

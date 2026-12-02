@@ -6,7 +6,7 @@ import { globalStorage, makeStorageRef } from '@/storage.js';
 import { defineModule } from '@/modules/types.js';
 import { registerModule } from '@/modules/settings/main.js';
 import i18n, { i18nKeys } from '@/i18n/main.js';
-import { downloadState } from '@/modules/downloader/main.js';
+import { downloadState, hasFailedTasks } from '@/modules/downloader/main.js';
 import TabCloseIcon from '~icons/material-symbols/tab-close';
 import TitleIcon from '~icons/material-symbols/title';
 
@@ -67,11 +67,12 @@ watch(confirmClose, enabled => {
 
 // —— 下载守护：标题标识 ——
 
-const MARKERS: Record<'downloading' | 'paused', string> = {
+const MARKERS: Record<'downloading' | 'paused' | 'error', string> = {
     downloading: '[↓] ',
     paused: '[⏸] ',
+    error: '[!] ',
 };
-const MARKER_RE = /^\[[↓⏸]\] /;
+const MARKER_RE = /^\[[↓⏸!]\] /;
 
 let titleObserver: MutationObserver | null = null;
 
@@ -79,7 +80,7 @@ let titleObserver: MutationObserver | null = null;
  * 应用当前状态的标题标记  
  * 无论站点把标题改成什么，都只替换/保留 Marker 之后的内容，前面始终是当前状态的 Marker
  */
-const applyMarker = (state: 'downloading' | 'paused') => {
+const applyMarker = (state: 'downloading' | 'paused' | 'error') => {
     const marker = MARKERS[state];
     if (!document.title.startsWith(marker)) {
         document.title = marker + document.title.replace(MARKER_RE, '');
@@ -103,15 +104,16 @@ const syncTitle = () => {
         clearMarker();
         return;
     }
-    if (downloadState.value === 'none') {
+    if (downloadState.value === 'none' && !hasFailedTasks.value) {
         clearMarker();
         titleObserver?.disconnect();
     } else {
-        applyMarker(downloadState.value);
+        applyMarker(downloadState.value === 'none' ? 'error' : downloadState.value);
         // 监听整个 <html>：既能捕获 <title> 文本变化（document.title 赋值同样触发），
         // 也能捕获 <title> 元素被站点整体替换的情况
         titleObserver ??= new MutationObserver(() => {
             if (downloadState.value !== 'none') applyMarker(downloadState.value);
+            else if (hasFailedTasks.value) applyMarker('error');
         });
         titleObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
     }
@@ -119,5 +121,6 @@ const syncTitle = () => {
 
 watch(titleIndicator, syncTitle, { immediate: true });
 
-// 下载状态变化时切换标记（↓ ↔ ⏸）或清除标记
+// 下载状态变化时切换标记（↓ ↔ ⏸ / [!]）或清除标记
 watch(downloadState, syncTitle);
+watch(hasFailedTasks, syncTitle);

@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import Menu from '@/volt/Menu.vue';
+import { computed, getCurrentInstance, inject, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import type { Component } from 'vue';
+import type { MenuItem } from 'primevue/menuitem';
+import { GM_setClipboard } from '$';
+import { toast } from '@/utils/main.js';
+import { globalStorage, makeStorageRef } from '@/storage';
+import { i18nKeys } from '@/i18n/utils.js';
+import { supports } from './utils.js';
+import { firstError, hasRetryableError } from '../../types/base/state.js';
+import { STATUS_VIEW } from '../status-view.js';
+import { requestTaskConfirm } from '../task-confirm.js';
+import { taskMenu, type TaskMenuHost } from '../task-menu.js';
+import { providerInjectionKey } from '../utils.js';
+import RefreshIcon from '~icons/prime/refresh'
+import TrashIcon from '~icons/prime/trash'
+import PrimeCopy from '~icons/prime/copy'
+
+const props = defineProps<{
+    host: TaskMenuHost;
+}>();
+
+const { t } = useI18n();
+const $common = i18nKeys.$downloader.$gui.$taskComponent.$common;
+const provider = inject(providerInjectionKey)!;
+const storage = globalStorage.withKeys('downloader');
+
+const task = computed(() => taskMenu.task);
+const actions = computed(() => task.value
+    ? (STATUS_VIEW[task.value.progress.status] ?? STATUS_VIEW.ongoing).actions
+    : []);
+const restartable = computed(() => actions.value.includes('restart'));
+const removable = computed(() => taskMenu.removable && actions.value.includes('remove'));
+const forceRetry = computed(() => task.value && actions.value.includes('forceRetry')
+    && firstError(task.value) !== null
+    && !hasRetryableError(task.value));
+
+const abortFilesSupported = computed(() => task.value ? supports(task.value, 'abortFiles') : false);
+const abortFiles = makeStorageRef('abortFiles', storage);
+const showCheckbox = computed(() => abortFiles.value === 'prompt' && abortFilesSupported.value);
+const defaultDeleteFiles = computed(() => abortFilesSupported.value && abortFiles.value === 'delete');
+
+const copy = computed(() => {
+    const current = task.value;
+    if (!current || current.type !== 'file' || current.target.kind !== 'download') return null;
+    return {
+        label: t(i18nKeys.$downloader.$gui.$taskComponent.$file.$copyLink),
+        value: current.target.url!,
+    };
+});
+
+function run(action: () => Promise<unknown> | unknown): void {
+    Promise.resolve(action()).catch(err => {
+        console.error('task menu action failed', err);
+    });
+}
+
+function requestConfirm(action: 'restart' | 'remove'): void {
+    if (!task.value) return;
+    const current = task.value;
+    requestTaskConfirm({
+        action,
+        task: current,
+        host: props.host,
+        showDeleteFiles: showCheckbox.value,
+        defaultDeleteFiles: defaultDeleteFiles.value,
+        onAccept: deleteFiles => {
+            if (action === 'restart') run(() => current.restart(deleteFiles));
+            else run(() => provider.removeTask(current.id, deleteFiles));
+        },
+    });
+}
+
+type CustomMenuItem = {
+    [P in keyof MenuItem]: P extends 'icon'
+        ? Component | undefined
+        : P extends 'items'
+            ? CustomMenuItem[] | undefined
+            : MenuItem[P];
+}
+
+const menuButtons = computed<CustomMenuItem[]>(() => {
+    const items: CustomMenuItem[] = [];
+
+    if (restartable.value) {
+        items.push({
+            label: t($common.$confirmRestart.$label),
+            icon: RefreshIcon,
+            command() {
+                requestConfirm('restart');
+            },
+        });
+    }
+
+    if (removable.value) {
+        items.push({
+            label: t($common.$confirmRemove.$label),
+            icon: TrashIcon,
+            command() {
+                requestConfirm('remove');
+            },
+        });
+    }
+
+    if (copy.value) {
+        items.push({
+            label: copy.value.label,
+            icon: PrimeCopy,
+            command() {
+                GM_setClipboard(copy.value!.value, 'text');
+                toast({
+                    summary: copy.value!.label,
+                    detail: t($common.$copied),
+                    severity: 'success',
+                    life: 3500,
+                });
+            },
+        });
+    }
+
+    if (forceRetry.value) {
+        items.unshift({
+            label: t($common.$forceRetry),
+            icon: RefreshIcon,
+            command() {
+                const current = task.value;
+                if (current) run(() => current.retry());
+            },
+        });
+    }
+
+    return items;
+});
+
+const instance = getCurrentInstance()!;
+
+/**
+ * 弹层挂载容器：必须是 Shadow DOM 内的应用根元素，否则弹层拿不到 Tailwind 样式  
+ *
+ * 不能在渲染期读 `root.vnode.el`：应用首次渲染时 DOM 尚未插入，`vnode.el` 还是 null，
+ * computed 会把这个 undefined 永久缓存下来，PrimeVue 于是把弹层挂到默认的 `document.body`，
+ * 脱离 Shadow DOM 的样式作用域（菜单失去背景/圆角/内边距，还带着 `<ul>` 的原生列表圆点）。
+ * 因此改到 mounted 之后再解析；弹层只在用户交互时读取 `appendTo`，那时容器已就绪。
+ */
+const overlayParent = ref<HTMLElement>();
+
+onMounted(() => {
+    // 根组件是 fragment 时 el 为锚点文本节点，是元素时为该元素本身；两种情况父元素都是应用根元素
+    overlayParent.value = instance.root.vnode.el?.parentElement ?? undefined;
+});
+
+const menu = useTemplateRef<InstanceType<typeof Menu>>('menu');
+
+watch(() => taskMenu.revision, () => {
+    if (taskMenu.host !== props.host || !taskMenu.task || !taskMenu.event) return;
+    nextTick(() => {
+        menu.value?.toggle(taskMenu.event!, taskMenu.target ?? undefined);
+    });
+});
+</script>
+
+<template>
+    <Menu
+        v-if="overlayParent"
+        ref="menu"
+        :model="(menuButtons as MenuItem[])"
+        :append-to="overlayParent"
+        :pt:root:onclick="(e: Event) => e.stopPropagation()"
+        popup
+    >
+        <template #itemicon="{ class: cls, item }">
+            <component :is="item.icon" :class="cls" />
+        </template>
+    </Menu>
+</template>

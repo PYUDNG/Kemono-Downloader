@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import { Queue } from '@/utils/main.js';
-import { isErrorResponse } from '@/modules/api/main.js';
+import { apiErrorStatus, isErrorResponse } from '@/modules/api/main.js';
+import { TransportError } from '@/utils/types/errors.js';
 import { globalStorage } from '@/storage.js';
 import { formatContentHTML, formatContentText } from '@/modules/downloader/utils/main.js';
 import type { FileItem, PostInfo } from './api-types/common.js';
@@ -137,6 +138,7 @@ function buildDownloadFile(
 export async function expandPostResource(
     family: KemonoFamilyDeps,
     resource: Resource,
+    signal?: AbortSignal,
 ): Promise<void> {
     // 合集：子资源各自展开，无需处理
     if (resource.type === 'posts') return;
@@ -146,15 +148,27 @@ export async function expandPostResource(
     const source = resource.source as { service: string; creatorId: string; postId: string };
 
     // 排队访问API，获取帖子数据
-    const data = await queueApi.enqueue(() => family.api.post(source as PostInfo));
-    if (isErrorResponse(data)) throw new Error(data.error);
+    const data = await queueApi.enqueue(() => family.api.post(source as PostInfo, signal), signal);
+    if (isErrorResponse(data)) {
+        const status = (data as Record<symbol, number | undefined>)[apiErrorStatus];
+        throw new TransportError('http', data.error, {
+            status,
+            retryable: status !== undefined && status >= 500,
+        });
+    }
 
     // 获取创作者数据（文件名模板需要）
     const creator = await queueApi.enqueue(() => family.api.profile({
         service: source.service,
         creatorId: source.creatorId,
-    }));
-    if (isErrorResponse(creator)) throw new Error(creator.error);
+    }, signal), signal);
+    if (isErrorResponse(creator)) {
+        const status = (creator as Record<symbol, number | undefined>)[apiErrorStatus];
+        throw new TransportError('http', creator.error, {
+            status,
+            retryable: status !== undefined && status >= 500,
+        });
+    }
 
     // 名称与meta
     resource.name = data.post.title;

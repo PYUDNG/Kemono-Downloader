@@ -122,8 +122,8 @@ const resolve = createPostsResolver();
  * 委托给Kemono系站点通用展开逻辑；文件可用性由API逐文件标记（`preview_only`/`deferred`），
  * 新API的临时URL（`temp_url`/`temp_download_url`）使未导入的文件同样可下载
  */
-async function expand(resource: Resource): Promise<void> {
-    await expandPostResource({ api, assets, capabilities }, resource);
+async function expand(resource: Resource, signal?: AbortSignal): Promise<void> {
+    await expandPostResource({ api, assets, capabilities }, resource, signal);
 }
 
 // #region 站点定义

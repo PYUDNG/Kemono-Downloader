@@ -81,14 +81,14 @@ export interface SiteCapabilities {
  * Kemono系API访问（站点相关：URL构造 + 响应归一化）
  */
 export interface SiteApi {
-    profile(options: { service: string; creatorId: string }): Promise<ProfileApiResponse | APIErrorResponse>;
+    profile(options: { service: string; creatorId: string }, signal?: AbortSignal): Promise<ProfileApiResponse | APIErrorResponse>;
     posts(options: {
         service: string;
         creatorId: string;
         index?: number;
         query?: string;
-    }): Promise<PostsApiResponse | APIErrorResponse>;
-    post(info: PostInfo): Promise<PostApiResponse | APIErrorResponse>;
+    }, signal?: AbortSignal): Promise<PostsApiResponse | APIErrorResponse>;
+    post(info: PostInfo, signal?: AbortSignal): Promise<PostApiResponse | APIErrorResponse>;
     isErrorResponse(data: any): data is APIErrorResponse;
 }
 

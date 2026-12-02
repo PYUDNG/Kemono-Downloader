@@ -108,8 +108,8 @@ const resolve = createPostsResolver();
  * 展开资源  
  * 委托给Kemono系站点通用展开逻辑
  */
-async function expand(resource: Resource): Promise<void> {
-    await expandPostResource({ api, assets, capabilities }, resource);
+async function expand(resource: Resource, signal?: AbortSignal): Promise<void> {
+    await expandPostResource({ api, assets, capabilities }, resource, signal);
 }
 
 // #region 站点定义

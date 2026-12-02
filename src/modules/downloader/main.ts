@@ -1,4 +1,4 @@
-import { createShadowApp, persistShadowHost, registerLocalizedMenuCommand } from "@/utils/main";
+import { createShadowApp, persistShadowHost, registerLocalizedMenuCommand, toast } from "@/utils/main";
 import { defineModule } from "../types.js";
 import * as providers from './providers/main.js';
 import { registerModule } from "../settings/main.js";
@@ -7,13 +7,14 @@ import { globalStorage, makeStorageRef } from '@/storage.js';
 import App from './gui/app.vue';
 import AppTaskDetail from './gui/app-taskdetail.vue';
 import { computed, markRaw, reactive } from "vue";
-import { rootTaskDetailInjectionKey } from "./gui/utils.js";
 import FilenameHelpComp from "./gui/setting-help/Filename.vue";
 import ProviderHelpComp from "./gui/setting-help/Provider.vue";
-import { ProviderType } from "./types/base/provider.js";
-import { DisabledGUI } from "../settings/types.js";
 import { BaseDownloadProvider, Feature } from "./types/base/provider.js";
-import { Status } from "./types/model.js";
+import type { ProviderType } from "./types/base/provider.js";
+import { DisabledGUI } from "../settings/types.js";
+import { firstError, hasPendingRetry } from "./types/base/state.js";
+import { downloaderUI } from "./gui/store.js";
+import type { TabBucket } from "./gui/status-view.js";
 import { getFilenameTemplate } from "./utils/main.js";
 import type { ExpandFn, Resource } from "./types/model.js";
 export { default as gui } from './gui/app.vue';
@@ -31,6 +32,7 @@ const storage = globalStorage.withKeys('downloader');
 // 翻译key前缀
 const $downloader = i18nKeys.$downloader;
 const $settings = $downloader.$settings;
+const $gui = $downloader.$gui;
 
 // 模块定义
 export default defineModule({
@@ -198,28 +200,39 @@ const providerType: ProviderType = storage.get('provider');
 const provider = reactive(new providers[providerType]) as unknown as BaseDownloadProvider;
 
 // 创建GUI
-const { host: hostTaskDetail, app, root: rootTaskDetail } = createShadowApp(AppTaskDetail, {
-    props: { provider, tasks: [], name: null },
+const { host: hostTaskDetail } = createShadowApp(AppTaskDetail, {
+    props: { provider },
     options: {
         app: {},
     }
 });
-app.provide(rootTaskDetailInjectionKey, rootTaskDetail);
 // 常驻UI：宿主SPA重渲染会移除body下的元素，注册后自动挂回
 persistShadowHost(hostTaskDetail);
 
-const { host, root } = createShadowApp(App, {
+const { host } = createShadowApp(App, {
     props: { provider },
     options: {
         app: {},
-    },
-    provides: {
-        [rootTaskDetailInjectionKey]: rootTaskDetail
     }
 });
 persistShadowHost(host);
 
-registerLocalizedMenuCommand('kd-show-ui', () => t($downloader.$showUi), () => showUI('ongoing'))
+registerLocalizedMenuCommand('kd-show-ui', () => t($downloader.$showUi), () => showUI('active'))
+
+registerLocalizedMenuCommand('kd-retry-failed', () => t($gui.$retryAll), () => {
+    const hasFailed = provider.tasks.some(task => firstError(task) !== null);
+    if (!hasFailed) {
+        toast({
+            severity: 'info',
+            summary: t($gui.$retryAllEmpty),
+            life: 3000,
+        });
+        return;
+    }
+
+    showUI('error');
+    provider.retryFailed();
+})
 
 /**
  * 下载一个资源（资源树根）  
@@ -230,16 +243,13 @@ registerLocalizedMenuCommand('kd-show-ui', () => t($downloader.$showUi), () => s
  */
 export async function downloadResource(resource: Resource, expand: ExpandFn, siteId?: string) {
     const template = getFilenameTemplate(siteId);
-    // 注：provider的download可能为异步（如fsa需先获取目录句柄），统一await后取得任务ID
-    const taskId = await Promise.resolve(provider.download(resource, expand, template));
-    const status = provider.tasks.find(t => t.id === taskId)!.progress.status;
-    root.tab = status;
-    root.visible = true;
+    // 注：provider的download可能为异步（如fsa需先获取目录句柄），统一await
+    await Promise.resolve(provider.download(resource, expand, template));
+    downloaderUI.open('active');
 }
 
-export function showUI(tab?: Status) {
-    tab && (root.tab = tab);
-    root.visible = true;
+export function showUI(tab?: TabBucket) {
+    downloaderUI.open(tab);
 }
 
 /**
@@ -250,10 +260,17 @@ export function showUI(tab?: Status) {
  */
 export const downloadState = computed<'none' | 'downloading' | 'paused'>(() => {
     const tasks = provider.tasks;
-    if (tasks.some(t => ['init', 'queue', 'ongoing'].includes(t.progress.status))) return 'downloading';
+    if (tasks.some(t => ['init', 'queue', 'ongoing'].includes(t.progress.status) || hasPendingRetry(t))) return 'downloading';
     if (tasks.some(t => t.progress.status === 'paused')) return 'paused';
     return 'none';
 });
+
+/**
+ * 是否存在失败任务（用于标题 [!] 标记）
+ */
+export const hasFailedTasks = computed(() => provider.tasks.some(task =>
+    firstError(task) !== null,
+));
 
 /**
  * 根据当前provider是否支持某一特定feature决定设置项是否禁用

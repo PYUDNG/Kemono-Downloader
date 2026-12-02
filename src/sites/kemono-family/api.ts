@@ -17,15 +17,15 @@ export function createPostsApi(
     normalizePost?: (raw: any) => PostApiResponse | APIErrorResponse,
 ): SiteApi {
     return {
-        async profile({ service, creatorId }) {
+        async profile({ service, creatorId }, signal) {
             return apiRequest({
                 method: 'GET',
                 url: `https://${ location.host }/api/v1/${ service }/user/${ creatorId }/profile`,
                 headers: KEMONO_API_HEADERS,
-            });
+            }, undefined, signal);
         },
 
-        async posts({ service, creatorId, index, query }) {
+        async posts({ service, creatorId, index, query }, signal) {
             const url = new URL(`https://${ location.host }/api/v1/${ service }/user/${ creatorId }/posts`);
             typeof index === 'number' && url.searchParams.set('o', index.toString());
             typeof query === 'string' && url.searchParams.set('q', query);
@@ -33,15 +33,15 @@ export function createPostsApi(
                 method: 'GET',
                 url: url.href,
                 headers: KEMONO_API_HEADERS,
-            });
+            }, undefined, signal);
         },
 
-        async post(info) {
+        async post(info, signal) {
             const data = await apiRequest({
                 method: 'GET',
                 url: `https://${ location.host }/api/v1/${ info.service }/user/${ info.creatorId }/post/${ info.postId }`,
                 headers: KEMONO_API_HEADERS,
-            });
+            }, undefined, signal);
             return normalizePost ? normalizePost(data) : data;
         },
 

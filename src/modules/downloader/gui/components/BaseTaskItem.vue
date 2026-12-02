@@ -1,19 +1,16 @@
 <script setup lang="ts" generic="T extends TaskLike = TaskLike">
 import ProgressBar from '@/volt/ProgressBar.vue';
-import type { Status, TaskLike } from '../../types/model.js';
+import type { TaskLike } from '../../types/model.js';
 import { useI18n } from 'vue-i18n';
-import { computed, getCurrentInstance, ref, useTemplateRef } from 'vue';
-import type { Component } from 'vue';
+import { computed } from 'vue';
 import Button from '@/volt/Button.vue';
-import ConfirmDialog from '@/volt/ConfirmDialog.vue';
-import Menu from '@/volt/Menu.vue';
-import { useConfirm } from 'primevue/useconfirm';
 import { globalStorage, makeStorageRef } from '@/storage';
-import { v4 as uuid } from 'uuid';
 import { supports } from './utils.js';
 import { getResourceTypeUI } from '../../resource-types.js';
-import Checkbox from '@/volt/Checkbox.vue';
-import ExclamationTriangleIcon from '@primevue/icons/exclamationtriangle';
+import { hasRetryableError } from '../../types/base/state.js';
+import { useTaskView } from '../composables/useTaskView.js';
+import { requestTaskConfirm, type TaskConfirmAction } from '../task-confirm.js';
+import { openTaskMenu } from '../task-menu.js';
 import { i18nKeys } from '@/i18n/utils.js';
 import DownloadIcon from '~icons/prime/download'
 import FileIcon from '~icons/prime/file'
@@ -22,19 +19,14 @@ import PlayIcon from '~icons/prime/play'
 import PauseIcon from '~icons/prime/pause'
 import StopIcon from '~icons/prime/stop'
 import RefreshIcon from '~icons/prime/refresh'
-import TrashIcon from '~icons/prime/trash'
 import PrimeEllipsisH from '~icons/prime/ellipsis-h'
-import PrimeCopy from '~icons/prime/copy'
-import type { MenuItem } from 'primevue/menuitem';
-import { GM_setClipboard } from '$';
-import { toast } from '@/utils/main.js';
 
 const { t } = useI18n();
 const storage = globalStorage.withKeys('downloader');
 const $common = i18nKeys.$downloader.$gui.$taskComponent.$common;
 
 // props
-const { task, isSubtask = false, loading = false, copy } = defineProps<{
+const { task, isSubtask = false, loading = false } = defineProps<{
     /**
      * 下载任务实例
      */
@@ -51,31 +43,16 @@ const { task, isSubtask = false, loading = false, copy } = defineProps<{
      * @default false
      */
     loading?: boolean;
-
-    /**
-     * 复制菜单项信息
-     */
-    copy?: {
-        /**
-         * 复制菜单项按钮文字
-         */
-        label: string;
-
-        /**
-         * 复制的文本内容
-         */
-        value: string;
-    };
 }>();
 
 // emits
 const emit = defineEmits<{
-    restart: [task: T, deleteFiles: boolean];
-    abort: [task: T, deleteFiles: boolean];
-    remove: [task: T, deleteFiles: boolean];
-    pause: [task: T];
-    unpause: [task: T];
-    retry: [task: T];
+    restart: [deleteFiles: boolean];
+    abort: [deleteFiles: boolean];
+    remove: [deleteFiles: boolean];
+    pause: [];
+    unpause: [];
+    retry: [];
     click: [event: PointerEvent, task: T];
 }>();
 
@@ -120,180 +97,88 @@ defineSlots<{
  * @param num 进度数值
  */
 const toProgressString = (num: number) => num > -1 ? num.toString() : t($common.$unknown);
+const { statusView, hasPercentage, percent, errorText, errorTooltip, retryLabel } = useTaskView(task);
 const progress = computed(() => Object.assign({
-    color: {
-        init: 'bg-grey-700',
-        paused: 'bg-gray-400 dark:bg-gray-500',
-        queue: 'bg-primary',
-        ongoing: 'bg-primary',
-        complete: 'bg-green-600',
-        aborted: 'bg-gray-400 dark:bg-gray-500',
-        error: 'bg-red-600'
-    } [task.progress.status],
-    percentage: task.progress.total > -1 && task.progress.finished > -1 ?
-        (task.progress.total > 0 ?
-            task.progress.finished / task.progress.total * 100 : 100) :
-        0,
-    hasPercentage: task.progress.total > -1 && task.progress.finished > -1,
+    color: statusView.value.color,
+    percentage: percent.value,
+    hasPercentage: hasPercentage.value,
 }, task.progress));
-const progreebarMode = computed(() => ({
-    init: 'indeterminate',
-    paused: 'determinate',
-    queue: 'determinate',
-    ongoing: progress.value.hasPercentage ? 'determinate' : 'indeterminate',
-    complete: 'determinate',
-    aborted: 'determinate',
-    error: 'determinate'
-} satisfies Record<Status, 'determinate' | 'indeterminate'>)[task.progress.status]);
+const progreebarMode = computed(() => {
+    const bar = statusView.value.bar;
+    if (bar === 'auto') return progress.value.hasPercentage ? 'determinate' : 'indeterminate';
+    return bar;
+});
 
-const confirm = useConfirm();
+/**
+ * 当前状态允许的操作（由注册表 + provider 能力收窄）
+ */
+const actions = computed(() => statusView.value.actions);
+
 /** 当前provider是否支持abortFiles功能 */
 const abortFilesSupported = computed(() => supports(task, 'abortFiles'));
 /** 用户设定的如何处理已下载文件设置 */
 const abortFiles = makeStorageRef('abortFiles', storage);
 /** 是否展示删除文件复选框 */
 const showCheckbox = computed(() => abortFiles.value === 'prompt' && abortFilesSupported.value);
-/** 控制是否删除已下载文件的勾选状态 */
-const deleteFilesChecked = ref(false);
-/** 复选框的id，用于和label相关联 */
-const checkboxId = 'confirm-checkbox-' + uuid();
-/** 是否真正删除已下载文件文件 */
-const deleteFiles = computed(() =>
-    abortFilesSupported.value && {
-        prompt: deleteFilesChecked.value,
-        preserve: false,
-        delete: true,
-    }[abortFiles.value]
+/** 默认是否勾选删除文件 */
+const defaultDeleteFiles = computed(() =>
+    abortFilesSupported.value && abortFiles.value === 'delete',
 );
 
 /**
- * ConfirmDialog 分组名称  
- * 随机生成后缀内容以和其他TaskItem区分
+ * 请求共享确认框（主列表/详情各一个，host 区分）
  */
-const confirmDialogGroup = `remove-task:${ uuid() }`;
-
-/**
- * 返回一个判断当前任务状态是否为指定状态之一的计算属性变量
- * @param acceptedStatusList 接受的任务状态列表
- */
-const isStatus = (...acceptedStatusList: Status[]) => computed(() => acceptedStatusList.includes(task.progress.status));
+function requestConfirm(action: TaskConfirmAction) {
+    requestTaskConfirm({
+        action,
+        task,
+        host: isSubtask ? 'detail' : 'main',
+        showDeleteFiles: showCheckbox.value,
+        defaultDeleteFiles: defaultDeleteFiles.value,
+        onAccept: deleteFiles => {
+            if (action === 'restart') emit('restart', deleteFiles);
+            else if (action === 'abort') emit('abort', deleteFiles);
+            else emit('remove', deleteFiles);
+        },
+    });
+}
 
 /**
  * 任务是否可以用户主动暂停/解除暂停
  */
-const pausable = supports(task, 'pause') && isStatus('paused', 'ongoing');
+const pausable = computed(() =>
+    supports(task, 'pause')
+    && (actions.value.includes('pause') || actions.value.includes('unpause')),
+);
 
 /**
  * 任务是否可以用户主动终止
  */
-const abortable = isStatus('queue', 'ongoing');
+const abortable = computed(() => actions.value.includes('abort'));
 
 /**
- * 任务是否可以用户主动重试
+ * 任务是否可以用户主动重试（不可重试项走菜单里的“强制重试”）
  */
-const retryable = isStatus('error');
+const retryable = computed(() =>
+    actions.value.includes('retry') && hasRetryableError(task),
+);
 
 /**
  * 任务是否可以用户主动重新开始
  */
-const restartable = isStatus('ongoing', 'complete', 'aborted', 'error');
+const restartable = computed(() => actions.value.includes('restart'));
 
 /**
  * 任务是否可以用户主动移除
  */
-const removable = computed(() => !isSubtask);
-
-/**
- * 用户重新开始下载任务
- */
-const confirmRestart = function(e?: Event) {
-    e?.stopPropagation();
-
-    // 重置复选框选中状态
-    deleteFilesChecked.value = false;
-
-    const $confirmRestart = $common.$confirmRestart;
-    confirm.require({
-        group: confirmDialogGroup,
-        appendTo: 'self',
-        message: t(
-            $confirmRestart.$message,
-            { name: task.name },
-            { escapeParameter: true }
-        ),
-        header: t($confirmRestart.$header),
-        accept: () => {
-            emit('restart', task, deleteFiles.value);
-        },
-        acceptProps: {
-            label: t($confirmRestart.$accept),
-        },
-        rejectProps: {
-            label: t($confirmRestart.$reject),
-        }
-    });
-}
+const removable = computed(() => !isSubtask && actions.value.includes('remove'));
 
 /**
  * 用户停止下载任务
  */
 const confirmAbort = function(e?: Event) {
     e?.stopPropagation();
-
-    // 重置复选框选中状态
-    deleteFilesChecked.value = false;
-
-    const $confirmAbort = $common.$confirmAbort;
-    confirm.require({
-        group: confirmDialogGroup,
-        appendTo: 'self',
-        message: t(
-            $confirmAbort.$message,
-            { name: task.name },
-            { escapeParameter: true }
-        ),
-        header: t($confirmAbort.$header),
-        accept: () => {
-            // 停止下载任务
-            emit('abort', task, deleteFiles.value);
-        },
-        acceptProps: {
-            label: t($confirmAbort.$accept),
-        },
-        rejectProps: {
-            label: t($confirmAbort.$reject),
-        }
-    });
-}
-
-/**
- * 用户移除下载任务
- */
-const confirmRemove = function(_e?: Event) {
-    // 重置复选框选中状态
-    deleteFilesChecked.value = false;
-
-    const $confirmRemove = $common.$confirmRemove;
-    confirm.require({
-        group: confirmDialogGroup,
-        appendTo: 'self',
-        message: t(
-            $confirmRemove.$message,
-            { name: task.name },
-            { escapeParameter: true }
-        ),
-        header: t($confirmRemove.$header),
-        accept: () => {
-            // 移除下载任务
-            emit('remove', task, deleteFiles.value);
-        },
-        acceptProps: {
-            label: t($confirmRemove.$accept),
-        },
-        rejectProps: {
-            label: t($confirmRemove.$reject),
-        }
-    });
+    requestConfirm('abort');
 }
 
 /**
@@ -308,91 +193,29 @@ const icon = computed(() => {
     return getResourceTypeUI(task.resource.type)?.icon ?? FolderIcon;
 });
 
-const instance = getCurrentInstance()!;
-const overlayParent = computed(() => instance.root.vnode.el?.parentElement);
+/**
+ * 文件任务是否有可复制的下载链接
+ */
+const hasCopy = computed(() =>
+    task.type === 'file' && task.target.kind === 'download',
+);
 
 /**
- * 更多菜单
+ * 打开共享“更多菜单”（主列表/详情各一个 Menu host）
  */
-const menu = useTemplateRef('menu');
-
-/**
- * 更多菜单操作按钮展开/隐藏
- */
-const toggleMenu = (e: Event, target?: any) => {
+function openMenu(e: Event): void {
     e.stopPropagation();
-    menu.value?.toggle(e, target);
+    openTaskMenu({
+        host: isSubtask ? 'detail' : 'main',
+        task,
+        event: e,
+        target: e.currentTarget as HTMLElement | null,
+        removable: removable.value,
+    });
 }
-
-type CustomMenuItem = {
-    // 遍历 MenuItem 的所有键
-    [P in keyof MenuItem]: P extends 'icon' 
-        ? Component | undefined            // 如果是 icon，换成 Component
-        : P extends 'items' 
-            ? CustomMenuItem[] | undefined // 如果是 items，递归换成当前类型
-            : MenuItem[P];                 // 其他属性保持原样
-}
-
-/**
- * 更多菜单中的按钮
- */
-const menuButtons = computed(() => {
-    const items: CustomMenuItem[] = [{
-        label: t($common.$confirmRestart.$label),
-        disabled: loading,
-        icon: RefreshIcon,
-        command(e) {
-            confirmRestart(e.originalEvent);
-        },
-    }, {
-        label: t($common.$confirmRemove.$label),
-        disabled: loading,
-        icon: TrashIcon,
-        command(e) {
-            confirmRemove(e.originalEvent);
-        },
-    }];
-    if (copy) {
-        items.push({
-            label: copy.label,
-            icon: PrimeCopy,
-            command(_e) {
-                GM_setClipboard(copy.value, 'text');
-                toast({
-                    summary: copy.label,
-                    detail: t($common.$copied),
-                    severity: 'success',
-                    life: 3500,
-                });
-            },
-        });
-    }
-    return items;
-});
 </script>
 
 <template>
-    <!-- 确认对话框 -->
-    <!-- @click.stop：弹窗appendTo为self，渲染在可点击的任务项内部；不阻止冒泡会导致点击弹窗内任意区域
-         （含删除文件勾选框/按钮）都触发任务项的click事件（如打开任务详情） -->
-    <ConfirmDialog :group="confirmDialogGroup" html @click.stop>
-        <template #content="{ message, html }">
-            <div class="flex flex-col">
-                <!-- 上方图标/文字内容 -->
-                <div class="pt-0 px-5 pb-5 flex items-center gap-4">
-                    <ExclamationTriangleIcon class="size-6" />
-                    <span v-if="html" v-html="message.message"></span>
-                    <span v-else>{{ message.message }}</span>
-                </div>
-                <!-- 下方删除文件复选框 -->
-                <div v-if="showCheckbox" class="pt-0 px-5 pb-5 flex flex-row justify-between items-center">
-                    <label :for="checkboxId">{{ t($common.$confirmDeleteFiles) }}</label>
-                    <Checkbox v-model="deleteFilesChecked" :input-id="checkboxId" binary />
-                </div>
-            </div>
-        </template>
-    </ConfirmDialog>
-
     <!-- 主要任务内容 -->
     <div
         class="w-full flex flex-col px-3 py-2 hover:bg-emphasis transition-colors duration-200"
@@ -426,6 +249,9 @@ const menuButtons = computed(() => {
                                 {{ t($common + '.' + task.progress.status) }}
                             </slot>
                         </span>
+                        <span v-if="retryLabel" class="mr-3 text-primary">
+                            {{ retryLabel }}
+                        </span>
                         <span>
                             <!-- 副标题-进度文本插槽 -->
                             <slot name="progress" :task="task">
@@ -439,6 +265,13 @@ const menuButtons = computed(() => {
                         </span>
                     </slot>
                 </div>
+                <div
+                    v-if="errorText"
+                    class="mt-1 text-sm leading-5 break-all line-clamp-2 text-red-600 dark:text-red-400"
+                    :title="errorTooltip"
+                >
+                    {{ errorText }}
+                </div>
             </div>
 
             <!-- 右侧操作按钮 -->
@@ -451,7 +284,7 @@ const menuButtons = computed(() => {
                     v-show="pausable"
                     variant="text"
                     :loading="loading"
-                    @click="task.progress.status === 'paused' ? emit('unpause', task) : emit('pause', task)"
+                    @click="task.progress.status === 'paused' ? emit('unpause') : emit('pause')"
                     :title="t($common + '.' + (task.progress.status === 'paused' ? 'unpause' : 'pause'))"
                     pt:root:class="p-2"
                 >
@@ -466,7 +299,7 @@ const menuButtons = computed(() => {
                     v-show="retryable"
                     variant="text"
                     :loading="loading"
-                    @click="task.progress.status === 'error' && emit('retry', task)"
+                    @click="task.progress.status === 'error' && emit('retry')"
                     :title="t($common.$retry)"
                     pt:root:class="p-2"
                 >
@@ -491,9 +324,9 @@ const menuButtons = computed(() => {
 
                 <!-- 更多菜单操作按钮 -->
                 <Button
-                    v-show="restartable || removable"
+                    v-show="restartable || removable || hasCopy"
                     variant="text"
-                    @click="toggleMenu"
+                    @click="openMenu"
                     :title="t($common.$more)"
                     pt:root:class="p-2"
                 >
@@ -501,19 +334,6 @@ const menuButtons = computed(() => {
                         <PrimeEllipsisH />
                     </template>
                 </Button>
-
-                <!-- 菜单 -->
-                <Menu 
-                    ref="menu"
-                    :model="(menuButtons as MenuItem[])"
-                    :append-to="overlayParent"
-                    :pt:root:onclick="(e: Event) => e.stopPropagation()"
-                    popup
-                >
-                    <template #itemicon="{ class: cls, item }">
-                        <component :is="item.icon" :class="cls" />
-                    </template>
-                </Menu>
             </div>
         </div>
 

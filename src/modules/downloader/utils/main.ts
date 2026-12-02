@@ -172,6 +172,8 @@ interface Aria2Call {
         params: any[];
     };
     callback: (response: any) => any;
+    /** 轮询/RPC 失败回调；由调用方决定如何落态 */
+    onError?: (err: unknown) => any;
 }
 
 /**
@@ -225,17 +227,27 @@ export class Aria2IntervalCallsManager {
             // multicall需要将secret填入每个call的params当中
             this.aria2.secret && calls.forEach(call => call.params.splice(0, 0, 'token:' + this.aria2!.secret));
 
-            // multicall调用
-            const results = await this.aria2.sendRequest<any[]>(
-                { method: 'system.multicall', secret: false },
-                calls,
-            );
-            this.aria2.sendRequest
+            try {
+                // multicall调用
+                const results = await this.aria2.sendRequest<any[]>(
+                    { method: 'system.multicall', secret: false },
+                    calls,
+                );
 
-            // 回调
-            results.forEach((val, i) => 
-                callbacks[i](Array.isArray(val) ? val[0] : val)
-            );
+                // 回调
+                results.forEach((val, i) => {
+                    const result = Array.isArray(val) ? val[0] : val;
+                    // aria2 multicall 的单项错误会以 { error: { code, message } } 形式返回
+                    if (result && typeof result === 'object' && 'error' in result) {
+                        values[i]?.onError?.(result.error);
+                    } else {
+                        callbacks[i]?.(result);
+                    }
+                });
+            } catch (err) {
+                // 连接断开/鉴权失败等：通知所有等待中的任务，避免 promise 永不 resolve
+                values.forEach(call => call.onError?.(err));
+            }
         }, this.interval);
     }
 
