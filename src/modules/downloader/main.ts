@@ -11,6 +11,7 @@ import FilenameHelpComp from "./gui/setting-help/Filename.vue";
 import ProviderHelpComp from "./gui/setting-help/Provider.vue";
 import { BaseDownloadProvider, Feature } from "./types/base/provider.js";
 import type { ProviderType } from "./types/base/provider.js";
+import { TaskStore } from "./types/base/task-store.js";
 import { DisabledGUI } from "../settings/types.js";
 import { firstError, hasPendingRetry } from "./types/base/state.js";
 import { downloaderUI } from "./gui/store.js";
@@ -195,9 +196,11 @@ registerModule({
     }],
 });
 
-// 初始化下载器Provider
+// 初始化下载器：任务归 TaskStore 所有，provider 只是“当前默认下载方式”
+// 共享同一个 store，后续才能让不同下载器的任务混在同一份列表里（见 docs/design/provider-decoupling.md）
+const taskStore = new TaskStore();
 const providerType: ProviderType = storage.get('provider');
-const provider = reactive(new providers[providerType]) as unknown as BaseDownloadProvider;
+const provider = reactive(new providers[providerType](taskStore)) as unknown as BaseDownloadProvider;
 
 // 创建GUI
 const { host: hostTaskDetail } = createShadowApp(AppTaskDetail, {

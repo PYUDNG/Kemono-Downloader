@@ -13,7 +13,9 @@ vi.mock('@/styling.js', () => ({
 import { reactive } from 'vue';
 import { globalStorage } from '@/storage.js';
 import { TransportError } from '@/utils/types/errors.js';
-import { BaseDownloadProvider, BulkRetryHandle } from './provider.js';
+import { BaseDownloadProvider } from './provider.js';
+import type { BulkRetryHandle } from './provider.js';
+import { TaskStore } from './task-store.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
 import { defaultRetryPolicy } from './retry.js';
 import type { DownloadTarget, ExpandFn } from '../model.js';
@@ -433,5 +435,24 @@ describe('bulk retry', () => {
         expect(task.state.phase).toBe('failed');
         expect(task.state.intent).toBe('none');
         expect(task.progress.status).toBe('error');
+    });
+
+    it('多个 provider 共享同一个 TaskStore 时，看到并操作同一份任务列表', async () => {
+        const store = new TaskStore();
+        const a = new FakeProvider(store);
+        const b = new FakeProvider(store);
+
+        const task = makeTask((parent, target) => new FailFileTask(parent, target));
+        a.tasks.push(task);
+        await task.run();
+
+        // 另一个 provider 立刻能看到同一份任务
+        expect(b.tasks).toHaveLength(1);
+        expect(b.tasks[0]).toBe(task);
+
+        // 通过任意一个 provider 触发的一键重试，覆盖整份列表
+        const report = await b.retryFailed().done;
+        expect(report.counts.failed).toBe(1);
+        expect(a.tasks[0]).toBe(task);
     });
 });
