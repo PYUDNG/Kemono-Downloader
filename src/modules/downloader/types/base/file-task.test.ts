@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from 'vitest';
+
+// #region mock：避免加载浏览器UI/i18n相关模块
+
+vi.mock('@/i18n/main.js', () => ({
+    default: { global: { t: (key: string) => key } },
+}));
+vi.mock('@/utils/helpers/toast/main.js', () => ({
+    toast: Object.assign(() => {}, { add: () => {}, remove: () => {} }),
+}));
+vi.mock('@/styling.js', () => ({
+    styling: { applyTo: () => () => {} },
+}));
+
+// #endregion
+
+import { FileTask } from './task.js';
+import type { BaseFileTask } from './task.js';
+import type { AttemptContext, Transport } from './transport.js';
+import { FeatureNotSupportedError } from './error.js';
+import type { DownloadTarget } from '../model.js';
+
+const target: DownloadTarget = {
+    kind: 'save',
+    path: 'a.txt',
+    data: 'hello',
+};
+
+/** 立即完成的传输器 */
+class OkTransport implements Transport {
+    public readonly id = 'fake';
+    public readonly capabilities = [];
+    public runs = 0;
+    public aborts: boolean[] = [];
+
+    async run(task: BaseFileTask): Promise<void> {
+        this.runs++;
+        task.progress.status = 'complete';
+        task.progress.total = task.progress.finished = 1;
+    }
+
+    async abort(_task: BaseFileTask, _ctx: AttemptContext, deleteFiles: boolean): Promise<void> {
+        this.aborts.push(deleteFiles);
+    }
+}
+
+/** 挂起直到被中断的传输器 */
+class HangingTransport implements Transport {
+    public readonly id = 'fake';
+    public readonly capabilities = [];
+    private gate = Promise.withResolvers<void>();
+
+    async run(): Promise<void> {
+        await this.gate.promise;
+    }
+
+    async abort(): Promise<void> {}
+
+    interrupt(): boolean {
+        this.gate.reject(new DOMException('interrupted', 'AbortError'));
+        return true;
+    }
+}
+
+describe('FileTask（传输器委托）', () => {
+    it('engine 来自传输器，run 委托给它', async () => {
+        const transport = new OkTransport();
+        const task = new FileTask(null, target, transport);
+
+        expect(task.engine).toBe('fake');
+        await task.run();
+
+        expect(transport.runs).toBe(1);
+        expect(task.progress.status).toBe('complete');
+    });
+
+    it('abort 把 deleteFiles 传给传输器', async () => {
+        const transport = new OkTransport();
+        const task = new FileTask(null, target, transport);
+        await task.run();
+
+        await task.abort(true);
+        expect(transport.aborts).toEqual([true]);
+        expect(task.progress.status).toBe('aborted');
+    });
+
+    it('interrupt 委托给传输器，并让本次尝试以「被打断」收场', async () => {
+        const transport = new HangingTransport();
+        const task = new FileTask(null, target, transport);
+
+        const running = task.run();
+        // 等 runLoop 真正进入 doRun
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        expect(task.interrupt()).toBe(true);
+        await running;
+
+        // 没有“重试前的错误”时补一个可重试的中断错误，任务仍在错误列表里
+        expect(task.progress.status).toBe('error');
+        expect(task.state.error?.retryable).toBe(true);
+    });
+
+    it('没有 pause 能力的传输器抛 FeatureNotSupportedError', () => {
+        const task = new FileTask(null, target, new OkTransport());
+        expect(() => task.pause()).toThrow(FeatureNotSupportedError);
+    });
+});

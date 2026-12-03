@@ -1,9 +1,9 @@
-import { download, Nullable, Queue, saveAs } from "@/utils/main.js";
-import { BaseFileTask, BaseResourceTask } from "../../types/base/task.js";
+import { download, Queue, saveAs } from "@/utils/main.js";
+import { BaseResourceTask, FileTask } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask, Feature } from "../../types/base/provider.js";
-import { FeatureNotSupportedError } from "../../types/base/error.js";
+import type { Transport } from "../../types/base/transport.js";
 import { globalStorage } from "@/storage.js";
-import type { DownloadTarget, ExpandFn, Resource } from "../../types/model.js";
+import type { ExpandFn, Resource } from "../../types/model.js";
 import type { ProviderType } from "../../types/base/provider.js";
 import { onModuleRegistered, registerGroup } from "@/modules/settings/main.js";
 import i18n, { i18nKeys } from "@/i18n/main.js";
@@ -36,61 +36,53 @@ onModuleRegistered('downloader', () => {
 });
 
 /**
- * 文件任务（叶子）  
- * 浏览器内置下载器实现：网络资源经GM_download下载，内存资源直接保存
+ * 浏览器内置下载器传输器
+ * 网络资源经 GM_download 下载，内存资源直接保存
  */
-export class BrowserFileTask extends BaseFileTask {
-    public engine: ProviderType = 'browser';
-
-    /**
-     * 用于终止任务的信号控制器
-     */
-    private controller: AbortController = new AbortController();
-
-    constructor(parent: Nullable<BaseResourceTask>, target: DownloadTarget) {
-        super(parent, target);
-    }
+export const browserTransport: Transport = {
+    id: 'browser',
+    capabilities: ['concurrent', 'textContent'],
 
     /**
      * 一次传输：内存资源直接保存，网络资源经队列下载
      */
-    protected async doRun(): Promise<void> {
-        if (this.aborted) return;
+    async run(task, ctx) {
+        if (task.aborted) return;
 
         // 内存资源：直接保存
-        if (this.target.kind === 'save') {
-            this.markOngoing();
-            this.progress.total = 1;
-            this.progress.finished = 0;
+        if (task.target.kind === 'save') {
+            task.markOngoing();
+            task.progress.total = 1;
+            task.progress.finished = 0;
 
-            await saveAs(this.target.data!, this.target.path);
+            await saveAs(task.target.data!, task.target.path);
 
-            if (this.aborted) return;
-            this.progress.finished = 1;
+            if (task.aborted) return;
+            task.progress.finished = 1;
             return;
         }
 
         // 网络资源：排队下载
-        // 提供abort方法；更新AbortSignal
-        if (this.controller.signal.aborted) this.controller = new AbortController();
-        const currentRunSignal = this.controller.signal;
+        // 上次中断后控制器已 abort：本次尝试需要新的
+        if (ctx.controller.signal.aborted) ctx.controller = new AbortController();
+        const signal = ctx.controller.signal;
 
         // 进度节流：高频 onprogress 合并，结束时 flush
         const progress = createProgressThrottler((total, finished) => {
-            this.progress.total = total;
-            this.progress.finished = finished;
+            task.progress.total = total;
+            task.progress.finished = finished;
         });
 
         await queueFile.enqueue(async () => {
             // 排队期间可能已被终止：直接放弃执行
-            if (this.aborted) return;
+            if (task.aborted) return;
 
-            this.markOngoing();
-            this.progress.total = this.progress.finished = -1;
+            task.markOngoing();
+            task.progress.total = task.progress.finished = -1;
 
             await download({
-                url: this.target.url!,
-                name: this.target.path,
+                url: task.target.url!,
+                name: task.target.path,
                 // 重试必须覆盖同名文件，否则会生成 a (1).jpg 之类的副本
                 conflictAction: 'overwrite',
                 // 长时间没有 onprogress 视为连接卡死，释放队列槽位
@@ -102,43 +94,28 @@ export class BrowserFileTask extends BaseFileTask {
                         (e.done ?? e.loaded ?? -1) || -1,
                     );
                 }
-            }, currentRunSignal);
+            }, signal);
 
-            if (this.aborted) return;
+            if (task.aborted) return;
             progress.flush();
             // onprogress未必能保证任务完成时一定会以一个100%进度的回调结尾，因此这里需要手动设置任务进度
-            this.progress.finished = this.progress.total;
-        }, currentRunSignal);
-    }
+            task.progress.finished = task.progress.total;
+        }, signal);
+    },
 
-    protected async doAbort(_deleteFiles: boolean, _wasSettled: boolean): Promise<void> {
-        this.controller.abort();
-    }
+    async abort(_task, ctx, _deleteFiles, _wasSettled) {
+        ctx.controller.abort();
+    },
 
     /**
-     * 中断本次下载（一键重试的取消），不改变任务状态  
+     * 中断本次下载（一键重试的取消），不改变任务状态
      * 下次 doRun 会自动重建已中止的 controller
      */
-    protected doInterrupt(): boolean {
-        if (!this.busy) return false;
-        this.controller.abort();
+    interrupt(_task, ctx) {
+        ctx.controller.abort();
         return true;
-    }
-
-    /**
-     * browser下载方式不支持暂停功能
-     */
-    pause(): unknown {
-        throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine);
-    }
-
-    /**
-     * browser下载方式不支持暂停功能
-     */
-    unpause(): unknown {
-        throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine);
-    }
-}
+    },
+};
 
 export default class BrowserDownloadProvider extends BaseDownloadProvider {
     public name: ProviderType = 'browser';
@@ -156,7 +133,7 @@ export default class BrowserDownloadProvider extends BaseDownloadProvider {
             resource,
             expand,
             template,
-            fileTaskFactory: (parent, target) => new BrowserFileTask(parent, target),
+            fileTaskFactory: (parent, target) => new FileTask(parent, target, browserTransport),
         });
         this.tasks.push(task);
         this.runWithRetry(task);

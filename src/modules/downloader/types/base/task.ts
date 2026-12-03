@@ -6,6 +6,7 @@ import { FeatureNotSupportedError } from "./error.js";
 import { classifyError } from "./classify.js";
 import { cancelRetry, cancelRetrySubtree, defaultRetryPolicy, waitForRetry } from "./retry.js";
 import { deriveContainerStatus } from "./state.js";
+import type { AttemptContext, Transport } from "./transport.js";
 import type {
     DownloadTarget,
     ExpandFn,
@@ -327,10 +328,10 @@ export abstract class BaseFileTask extends BaseTask {
     }
 
     /**
-     * 由 provider 在“真正开始传输/占用队列槽位后”调用  
+     * 由传输实现在“真正开始传输/占用队列槽位后”调用  
      * 排队等待期间保持 `queue`，避免所有排队任务都显示成 downloading
      */
-    protected markOngoing(): void {
+    public markOngoing(): void {
         if (this.aborted || this.state.disposed) return;
         this._progress.status = 'ongoing';
     }
@@ -478,6 +479,56 @@ export abstract class BaseFileTask extends BaseTask {
 
     public abstract pause(): PromiseOrRaw<unknown>;
     public abstract unpause(): PromiseOrRaw<unknown>;
+}
+
+/**
+ * 具体文件任务：把一次传输委托给 {@link Transport}  
+ * 任务本身不再由各个 provider 子类实现；它只记录“用哪个引擎（{@link Transport.id}）”
+ */
+export class FileTask extends BaseFileTask {
+    public readonly engine: string;
+    private readonly transport: Transport;
+    private readonly ctx: AttemptContext;
+
+    constructor(
+        parent: Nullable<BaseResourceTask>,
+        target: DownloadTarget,
+        transport: Transport,
+    ) {
+        super(parent, target);
+        this.engine = transport.id;
+        this.transport = transport;
+        this.ctx = {
+            controller: new AbortController(),
+            deleteFiles: false,
+        };
+    }
+
+    protected doRun(): Promise<void> {
+        return this.transport.run(this, this.ctx);
+    }
+
+    protected doAbort(deleteFiles: boolean, wasSettled: boolean): Promise<void> {
+        this.ctx.deleteFiles = deleteFiles;
+        return this.transport.abort(this, this.ctx, deleteFiles, wasSettled);
+    }
+
+    protected override doInterrupt(): boolean {
+        if (!this.busy) return false;
+        return this.transport.interrupt?.(this, this.ctx) ?? false;
+    }
+
+    public pause(): PromiseOrRaw<unknown> {
+        if (!this.transport.pause)
+            throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
+        return this.transport.pause(this, this.ctx);
+    }
+
+    public unpause(): PromiseOrRaw<unknown> {
+        if (!this.transport.unpause)
+            throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
+        return this.transport.unpause(this, this.ctx);
+    }
 }
 
 /**
