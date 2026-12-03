@@ -195,6 +195,13 @@ export default {
                         accept: '重新下载',
                         reject: '算了',
                     },
+                    "confirm-rebind": {
+                        label: '用当前下载器重新下载',
+                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>文件会保存到新下载器的目录，现有下载进度将丢失',
+                        header: '用当前下载器重新下载',
+                        accept: '重新下载',
+                        reject: '算了',
+                    },
                     "confirm-abort": {
                         label: '停止（取消）下载',
                         message: '确定要停止（取消）下载任务 <span class="text-primary">{name}</span> 吗？<br>尚不支持断点续传，如需重新下载将会从头开始',

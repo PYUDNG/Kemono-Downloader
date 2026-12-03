@@ -28,7 +28,7 @@ const target: DownloadTarget = {
 
 /** 立即完成的传输器 */
 class OkTransport implements Transport {
-    public readonly id = 'fake';
+    public readonly id: string = 'fake';
     public readonly capabilities = [];
     public runs = 0;
     public aborts: boolean[] = [];
@@ -46,7 +46,7 @@ class OkTransport implements Transport {
 
 /** 挂起直到被中断的传输器 */
 class HangingTransport implements Transport {
-    public readonly id = 'fake';
+    public readonly id: string = 'fake';
     public readonly capabilities = [];
     private gate = Promise.withResolvers<void>();
 
@@ -60,6 +60,11 @@ class HangingTransport implements Transport {
         this.gate.reject(new DOMException('interrupted', 'AbortError'));
         return true;
     }
+}
+
+/** 另一个引擎的传输器（用于验证 rebind） */
+class OtherTransport extends OkTransport {
+    public readonly id = 'other';
 }
 
 describe('FileTask（传输器委托）', () => {
@@ -103,5 +108,20 @@ describe('FileTask（传输器委托）', () => {
     it('没有 pause 能力的传输器抛 FeatureNotSupportedError', () => {
         const task = new FileTask(null, target, new OkTransport());
         expect(() => task.pause()).toThrow(FeatureNotSupportedError);
+    });
+
+    it('rebind 切换引擎与传输器，下一次运行使用新传输器', async () => {
+        const first = new OkTransport();
+        const second = new OtherTransport();
+        const task = new FileTask(null, target, first);
+
+        expect(task.engine).toBe('fake');
+
+        task.rebind(second);
+        expect(task.engine).toBe('other');
+
+        await task.run();
+        expect(second.runs).toBe(1);
+        expect(first.runs).toBe(0);
     });
 });

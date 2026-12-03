@@ -195,6 +195,13 @@ export default {
                         accept: 'Restart',
                         reject: 'Cancel',
                     },
+                    "confirm-rebind": {
+                        label: 'Redownload with current downloader',
+                        message: 'Redownload the task <span class="text-primary">{name}</span> using the current downloader?<br>The file will be saved to the new downloader\'s directory, and current progress will be lost.',
+                        header: 'Redownload with Current Downloader',
+                        accept: 'Redownload',
+                        reject: 'Cancel',
+                    },
                     "confirm-abort": {
                         label: 'Abort Download',
                         message: 'Are you sure you want to abort the task <span class="text-primary">{name}</span>?<br>Resuming is not supported; restarting will start from the beginning.',

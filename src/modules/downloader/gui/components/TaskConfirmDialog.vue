@@ -33,6 +33,7 @@ const visible = computed({
 const view = computed(() => {
     switch (taskConfirm.action) {
         case 'restart': return $common.$confirmRestart;
+        case 'rebind': return $common.$confirmRebind;
         case 'remove': return $common.$confirmRemove;
         default: return $common.$confirmAbort;
     }

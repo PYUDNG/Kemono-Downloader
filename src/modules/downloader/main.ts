@@ -14,6 +14,7 @@ import { featureSupported } from "./types/base/capabilities.js";
 import type { Feature } from "./types/base/capabilities.js";
 import type { ProviderType } from "./types/base/provider.js";
 import { TaskStore } from "./types/base/task-store.js";
+import { currentEngine } from "./engine.js";
 import { DisabledGUI } from "../settings/types.js";
 import { firstError, hasPendingRetry } from "./types/base/state.js";
 import { downloaderUI } from "./gui/store.js";
@@ -44,12 +45,6 @@ export default defineModule({
 });
 
 // 设置项
-/**
- * 当前provider  
- * 此变量隶属于{@link providerRelatedDisabled}函数使用
- */
-const currentProvider = makeStorageRef('provider', storage);
-
 registerModule({
     id: 'downloader',
     name: computed(() => t($settings.$label)),
@@ -208,7 +203,7 @@ function createProvider(type: ProviderType): BaseDownloadProvider {
 let provider = createProvider(storage.get('provider'));
 
 // 热切换：只替换“新建任务使用的下载器”；已有任务各自钉住了 engine，会继续用原下载器完成
-watch(currentProvider, value => {
+watch(currentEngine, value => {
     const type = (value ?? storage.default('provider')) as ProviderType;
     if (!(type in providers) || provider.name === type) return;
     provider = createProvider(type);
@@ -298,7 +293,7 @@ function featureRelatedDisabled(
     feature: Feature,
     gui: (provider: ProviderType) => Partial<DisabledGUI> | undefined) {
     return computed<boolean | DisabledGUI>(() => {
-        const provider = currentProvider.value as ProviderType;
+        const provider = currentEngine.value as ProviderType;
         const entry = gui(provider);
         return featureSupported(providers[provider].capabilities, feature) ?
             false :

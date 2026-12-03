@@ -59,7 +59,7 @@ export interface ResourceTaskOptions {
 export abstract class BaseTask {
     public readonly id: string = uuid();
     public abstract readonly type: 'resource' | 'file';
-    public abstract readonly engine: string;
+    public abstract engine: string;
 
     /**
      * 唯一可写的运行时状态
@@ -205,7 +205,7 @@ export abstract class BaseTask {
  */
 export abstract class BaseFileTask extends BaseTask {
     public readonly type = 'file' as const;
-    public abstract readonly engine: string;
+    public abstract engine: string;
 
     public parent: Nullable<BaseResourceTask> = null;
     public subTasks: TaskLike[] = reactive([]);
@@ -489,8 +489,8 @@ export abstract class BaseFileTask extends BaseTask {
  * 任务本身不再由各个 provider 子类实现；它只记录“用哪个引擎（{@link Transport.id}）”
  */
 export class FileTask extends BaseFileTask {
-    public readonly engine: string;
-    private readonly transport: Transport;
+    public engine: string;
+    private transport: Transport;
     private readonly ctx: AttemptContext;
 
     constructor(
@@ -521,6 +521,25 @@ export class FileTask extends BaseFileTask {
         return this.transport.interrupt?.(this, this.ctx) ?? false;
     }
 
+    /**
+     * 重新钉住引擎（“用当前下载器重试”）  
+     * 会中断在途尝试并丢弃旧引擎的运行时句柄；调用方随后应 restart 任务
+     */
+    public rebind(transport: Transport): void {
+        if (this.transport === transport) return;
+
+        // 先停掉旧引擎的在途传输，避免它继续写文件
+        this.interrupt();
+        // 中断标记只用于“取消重试”，这里手动消费，避免下一次尝试把它当成取消
+        this.didInterrupt();
+
+        this.transport = transport;
+        this.engine = transport.id;
+        this.ctx.controller = new AbortController();
+        this.ctx.handle = undefined;
+        this.ctx.deleteFiles = false;
+    }
+
     public pause(): PromiseOrRaw<unknown> {
         if (!this.transport.pause)
             throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
@@ -541,7 +560,7 @@ export class FileTask extends BaseFileTask {
  */
 export class BaseResourceTask extends BaseTask {
     public readonly type = 'resource' as const;
-    public readonly engine: string;
+    public engine: string;
     public readonly resource: Resource;
     public init: Promise<void> = Promise.resolve();
     public parent: Nullable<BaseResourceTask> = null;

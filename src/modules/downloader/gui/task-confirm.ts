@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import type { TaskLike } from '../types/model.js';
 
-export type TaskConfirmAction = 'abort' | 'remove' | 'restart';
+export type TaskConfirmAction = 'abort' | 'remove' | 'restart' | 'rebind';
 export type TaskConfirmHost = 'main' | 'detail';
 
 export interface TaskConfirmRequest {

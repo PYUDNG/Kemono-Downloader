@@ -14,6 +14,8 @@ import { STATUS_VIEW } from '../status-view.js';
 import { requestTaskConfirm } from '../task-confirm.js';
 import { taskMenu, type TaskMenuHost } from '../task-menu.js';
 import { providerInjectionKey } from '../utils.js';
+import { currentEngine, getTransport } from '../../engine.js';
+import type { FileTask } from '../../types/base/task.js';
 import RefreshIcon from '~icons/prime/refresh'
 import TrashIcon from '~icons/prime/trash'
 import PrimeCopy from '~icons/prime/copy'
@@ -33,6 +35,9 @@ const actions = computed(() => task.value
     : []);
 const restartable = computed(() => actions.value.includes('restart'));
 const removable = computed(() => taskMenu.removable && actions.value.includes('remove'));
+const canRebind = computed(() => task.value?.type === 'file'
+    && task.value.engine !== currentEngine.value);
+
 const forceRetry = computed(() => task.value && actions.value.includes('forceRetry')
     && firstError(task.value) !== null
     && !hasRetryableError(task.value));
@@ -57,18 +62,28 @@ function run(action: () => Promise<unknown> | unknown): void {
     });
 }
 
-function requestConfirm(action: 'restart' | 'remove'): void {
+function requestConfirm(action: 'restart' | 'remove' | 'rebind'): void {
     if (!task.value) return;
     const current = task.value;
     requestTaskConfirm({
         action,
         task: current,
         host: props.host,
-        showDeleteFiles: showCheckbox.value,
+        showDeleteFiles: action !== 'rebind' && showCheckbox.value,
         defaultDeleteFiles: defaultDeleteFiles.value,
         onAccept: deleteFiles => {
-            if (action === 'restart') run(() => current.restart(deleteFiles));
-            else run(() => provider.removeTask(current.id, deleteFiles));
+            if (action === 'restart') {
+                run(() => current.restart(deleteFiles));
+            } else if (action === 'remove') {
+                run(() => provider.removeTask(current.id, deleteFiles));
+            } else {
+                // 重新钉住当前下载器后从头下载
+                if (current.type !== 'file') return;
+                const transport = getTransport(currentEngine.value);
+                if (!transport) return;
+                (current as FileTask).rebind(transport);
+                run(() => current.restart(false));
+            }
         },
     });
 }
@@ -116,6 +131,16 @@ const menuButtons = computed<CustomMenuItem[]>(() => {
                     severity: 'success',
                     life: 3500,
                 });
+            },
+        });
+    }
+
+    if (canRebind.value) {
+        items.unshift({
+            label: t($common.$confirmRebind.$label),
+            icon: RefreshIcon,
+            command() {
+                requestConfirm('rebind');
             },
         });
     }
