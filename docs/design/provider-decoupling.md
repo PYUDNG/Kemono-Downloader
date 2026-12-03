@@ -51,23 +51,42 @@
 ```ts
 type EngineId = 'fsa' | 'browser' | 'aria2';
 
+/** 引擎能力（primitive）：只描述传输层能做什么 */
+type EngineCapability = 'download' | 'save' | 'delete' | 'pause' | 'concurrency';
+
+/** 用户功能：由能力派生，只用于设置项与文案 */
+type Feature = 'pause' | 'abortFiles' | 'concurrent' | 'textContent';
+
 interface AttemptContext {
     controller: AbortController;
+    deleteFiles: boolean;
     /** aria2 等需要远端任务标识的实现使用 */
     handle?: unknown;
 }
 
 interface Transport {
     readonly id: EngineId;
-    readonly capabilities: readonly Feature[];   // pause / abortFiles / concurrent / textContent
-    run(task: FileTask, ctx: AttemptContext, signal: AbortSignal): Promise<void>;
-    abort(task: FileTask, ctx: AttemptContext, deleteFiles: boolean): Promise<void>;
+    readonly capabilities: readonly EngineCapability[];
+    run(task: FileTask, ctx: AttemptContext): Promise<void>;
+    abort(task: FileTask, ctx: AttemptContext, deleteFiles: boolean, wasSettled: boolean): Promise<void>;
 }
 ```
 
-- `TaskLike.provider: string` → `TaskLike.engine: EngineId`（阶段 2 迁移）；
-- 能力判断：`supports(task)` 改为 `registry[task.engine].capabilities`；
-- 设置项禁用仍按**当前默认引擎**（它描述“下一次下载”），任务行内动作按**任务自己的引擎**。
+**能力与功能的派生关系**（`types/base/capabilities.ts`，单一来源）：
+
+| 功能（设置项） | 所需能力 | 说明 |
+| --- | --- | --- |
+| `textContent` | `save` | 能写内存数据（无 URL） |
+| `abortFiles` | `delete` | 能删除已下载文件 |
+| `pause` | `pause` | 能暂停/继续 |
+| `concurrent` | `concurrency` | 本地并发队列可调 |
+
+设置项禁用、候选过滤都从这张表派生，避免两份声明漂移。
+
+- 候选过滤只看**写入通道**：`file.kind`（`download` / `save`）必须在引擎能力里；aria2 不声明 `save`，因此文字内容文件被过滤，附件编号从 1 开始；
+- 用户偏好（要不要文字内容、要不要封面）仍由站点适配器按设置插入候选，属于后续“策略层”要上移的部分；
+- `TaskLike.provider` → `TaskLike.engine`；
+- 任务行内动作按**任务自己的引擎**；设置项禁用按**当前默认引擎**（它描述“下一次下载”）。
 
 ## 5. 混合列表与 UI
 
@@ -100,6 +119,7 @@ interface Transport {
 
 - 「用当前下载器重试」的显式改绑动作（单个任务重新钉住 engine 并从头开始）。默认路径不会自动改绑，避免目标目录被悄悄改变；该动作需要在执行前提示“文件会保存到新下载器的目录”，留作后续增强。
 - 混合列表目前是“数据层支持 + 徽标区分”，尚无按下载器筛选/分组等 UI 增强。
+- **策略层**：站点适配器目前仍直接读取用户偏好（`textContent` / `noCoverFile` / `downloadOriginalImage`）并据此生成候选。目标形态是适配器只描述候选与 `role`，由策略层统一应用偏好 + 能力校验，并给出被忽略项的原因。
 
 ## 9. 风险与回滚
 

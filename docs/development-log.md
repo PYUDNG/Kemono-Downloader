@@ -17,6 +17,14 @@
 | 2a | `task.provider` → `task.engine`（任务树创建时钉住，切换设置不影响已有任务）；任务行显示下载器徽标（子任务沿用父任务引擎，不重复显示） | `32b50cb` |
 | 1 | 抽出 `Transport` 接口；三个 provider 的叶子实现改为传输器（`fsaTransport`/`browserTransport`/`aria2Transport`），新增具体类 `FileTask` 委托执行，aria2 句柄进 `AttemptContext` | `9bce7ab` |
 | 3 | 热切换：设置变化只替换“当前默认下载器”，已有任务继续用原引擎；移除 `reload` 提示并更新三语言说明 | `823ffc6` |
+| 2b | 能力模型拆成 primitive：`download/save/delete/pause/concurrency`；`Feature` 由能力派生（`FEATURE_CAPABILITY` 单一映射）；候选按写入通道（`kind`）过滤；aria2 不声明 `save` | `0f2a543` |
+
+### 能力模型（新增决策）
+
+- **能力（primitive）**：`download`（URL→文件）、`save`（内存→文件）、`delete`、`pause`、`concurrency`，由传输器声明；
+- **功能（feature）**：`textContent` / `abortFiles` / `pause` / `concurrent`，只用于设置界面，由 `FEATURE_CAPABILITY` 从能力派生；
+- **偏好（preference）**：用户要不要（文字内容、封面、原图），与能力无关，后续由策略层统一应用；
+- 候选过滤只看写入通道：`file.kind` 必须在引擎能力内。aria2 明确**不声明 `save`**（`saveAs` 只会存到浏览器下载目录，不属于 aria2 服务端保存），因此文字内容文件被过滤、附件编号从 1 开始。
 
 ### 顺序调整说明
 
