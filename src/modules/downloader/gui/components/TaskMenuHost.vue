@@ -13,9 +13,8 @@ import { firstError, hasRetryableError } from '../../types/base/state.js';
 import { STATUS_VIEW } from '../status-view.js';
 import { requestTaskConfirm } from '../task-confirm.js';
 import { taskMenu, type TaskMenuHost } from '../task-menu.js';
-import { providerInjectionKey } from '../utils.js';
-import { currentEngine, getTransport } from '../../engine.js';
-import type { FileTask } from '../../types/base/task.js';
+import { canRebind as canRebindTask, providerInjectionKey } from '../utils.js';
+import { currentEngine, rebindTask } from '../../engine.js';
 import RefreshIcon from '~icons/prime/refresh'
 import TrashIcon from '~icons/prime/trash'
 import PrimeCopy from '~icons/prime/copy'
@@ -35,8 +34,7 @@ const actions = computed(() => task.value
     : []);
 const restartable = computed(() => actions.value.includes('restart'));
 const removable = computed(() => taskMenu.removable && actions.value.includes('remove'));
-const canRebind = computed(() => task.value?.type === 'file'
-    && task.value.engine !== currentEngine.value);
+const canRebind = computed(() => !!task.value && canRebindTask(task.value, currentEngine.value));
 
 const forceRetry = computed(() => task.value && actions.value.includes('forceRetry')
     && firstError(task.value) !== null
@@ -77,12 +75,8 @@ function requestConfirm(action: 'restart' | 'remove' | 'rebind'): void {
             } else if (action === 'remove') {
                 run(() => provider.removeTask(current.id, deleteFiles));
             } else {
-                // 重新钉住当前下载器后从头下载
-                if (current.type !== 'file') return;
-                const transport = getTransport(currentEngine.value);
-                if (!transport) return;
-                (current as FileTask).rebind(transport);
-                run(() => current.restart(false));
+                // 整棵子树改用当前下载器重下（资源复用，不重新展开）
+                run(() => rebindTask(current, currentEngine.value));
             }
         },
     });

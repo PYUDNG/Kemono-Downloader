@@ -23,7 +23,6 @@ const storage = globalStorage.withKeys('downloader');
 
 /** 测试用叶子任务：立即完成 */
 class FakeFileTask extends BaseFileTask {
-    public engine = 'fake';
     public runCalls = 0;
 
     protected async doRun(): Promise<void> {

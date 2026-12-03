@@ -171,6 +171,7 @@ export default {
                     "error-summary-resources-append": '，另有 {count} 個子任務展開失敗',
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳過 {count} 項（目前下載器不支援）',
+                    "engine-tooltip": '此任務使用的下載器',
                     "error-reason-mixed": '{label} 等 {count} 類錯誤',
                     errors: {
                         network: '網路連線中斷',
@@ -196,7 +197,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: '用目前下載器重新下載',
-                        message: '將改用目前下載器重新下載任務 <span class="text-primary">{name}</span> 嗎？<br>檔案會儲存到新下載器的目錄，現有的下載進度將遺失',
+                        message: '將改用目前下載器重新下載任務 <span class="text-primary">{name}</span> 嗎？<br>整棵子樹都會用新下載器從頭下載，檔案儲存到新下載器的目錄；<br>若新下載器支援的項目不同，檔案數量與編號也會變化',
                         header: '用目前下載器重新下載',
                         accept: '重新下載',
                         reject: '算了',

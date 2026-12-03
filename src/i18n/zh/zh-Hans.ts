@@ -172,6 +172,7 @@ export default {
                     "error-summary-resources-append": '，另有 {count} 个子任务展开失败',
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳过 {count} 项（当前下载器不支持）',
+                    "engine-tooltip": '此任务使用的下载器',
                     "error-reason-mixed": '{label} 等 {count} 类错误',
                     errors: {
                         network: '网络连接中断',
@@ -197,7 +198,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: '用当前下载器重新下载',
-                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>文件会保存到新下载器的目录，现有下载进度将丢失',
+                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>整棵子树都会用新下载器从头下载，文件保存到新下载器的目录；<br>若新下载器支持的项不同，文件数量与编号也会变化',
                         header: '用当前下载器重新下载',
                         accept: '重新下载',
                         reject: '算了',

@@ -59,13 +59,25 @@ export interface ResourceTaskOptions {
 export abstract class BaseTask {
     public readonly id: string = uuid();
     public abstract readonly type: 'resource' | 'file';
-    public abstract engine: string;
+
+    /**
+     * 当前使用的下载器（引擎）  
+     * 存在响应式 `state` 里：改绑会改变它，徽标与“用当前下载器重新下载”菜单项需要跟着更新
+     */
+    public get engine(): string {
+        return this.state.engine;
+    }
+
+    public set engine(value: string) {
+        this.state.engine = value;
+    }
 
     /**
      * 唯一可写的运行时状态
      */
     public readonly state: TaskRuntimeState = reactive({
         name: null,
+        engine: '',
         phase: 'init',
         started: false,
         intent: 'none',
@@ -205,7 +217,6 @@ export abstract class BaseTask {
  */
 export abstract class BaseFileTask extends BaseTask {
     public readonly type = 'file' as const;
-    public abstract engine: string;
 
     public parent: Nullable<BaseResourceTask> = null;
     public subTasks: TaskLike[] = reactive([]);
@@ -485,11 +496,19 @@ export abstract class BaseFileTask extends BaseTask {
 }
 
 /**
+ * 为某个传输器构造叶子任务工厂  
+ * provider 创建任务、任务改绑引擎都走这里，保证“工厂与传输器”不会配错
+ * @param transport 叶子任务使用的传输器
+ */
+export function createFileTaskFactory(transport: Transport) {
+    return (parent: Nullable<BaseResourceTask>, target: DownloadTarget) => new FileTask(parent, target, transport);
+}
+
+/**
  * 具体文件任务：把一次传输委托给 {@link Transport}  
  * 任务本身不再由各个 provider 子类实现；它只记录“用哪个引擎（{@link Transport.id}）”
  */
 export class FileTask extends BaseFileTask {
-    public engine: string;
     private transport: Transport;
     private readonly ctx: AttemptContext;
 
@@ -523,9 +542,10 @@ export class FileTask extends BaseFileTask {
 
     /**
      * 重新钉住引擎（“用当前下载器重试”）  
-     * 会中断在途尝试并丢弃旧引擎的运行时句柄；调用方随后应 restart 任务
+     * 中断旧引擎的在途尝试、丢弃它的运行时句柄，然后从头用新引擎下载
+     * @param transport 新引擎的传输器
      */
-    public rebind(transport: Transport): void {
+    public async rebind(transport: Transport): Promise<void> {
         if (this.transport === transport) return;
 
         // 先停掉旧引擎的在途传输，避免它继续写文件
@@ -538,6 +558,8 @@ export class FileTask extends BaseFileTask {
         this.ctx.controller = new AbortController();
         this.ctx.handle = undefined;
         this.ctx.deleteFiles = false;
+
+        await this.restart(false);
     }
 
     public pause(): PromiseOrRaw<unknown> {
@@ -560,7 +582,6 @@ export class FileTask extends BaseFileTask {
  */
 export class BaseResourceTask extends BaseTask {
     public readonly type = 'resource' as const;
-    public engine: string;
     public readonly resource: Resource;
     public init: Promise<void> = Promise.resolve();
     public parent: Nullable<BaseResourceTask> = null;
@@ -661,21 +682,8 @@ export class BaseResourceTask extends BaseTask {
             // 设置名称
             this.name = this.resource.name ?? null;
 
-            // 构建文件子任务
-            // 策略层统一收敛：先按用户偏好（要不要），再按引擎能力（能不能），最后选版本（哪个）
-            const preferences = readDownloadPreferences();
-            const { selected, dropped } = resolveFiles(this.resource.files ?? [], this.options.capabilities, preferences);
-            this.state.dropped = dropped;
-            const metaChain = this.metaChain();
-            const nextTasks: TaskLike[] = [];
-            selected.forEach((file, i) => {
-                nextTasks.push(this.options.fileTaskFactory(
-                    this,
-                    buildDownloadTarget(file, metaChain, i + 1, this.options.template),
-                ));
-            });
-
-            // 构建子资源任务（递归）
+            // 构建子任务：本层文件 + 子资源（递归）
+            const nextTasks: TaskLike[] = [...this.buildFileTasks()];
             this.resource.children?.forEach(child => {
                 nextTasks.push(new BaseResourceTask(this, child, this.options));
             });
@@ -699,6 +707,78 @@ export class BaseResourceTask extends BaseTask {
         } finally {
             if (this.expandController === controller) this.expandController = null;
         }
+    }
+
+    /**
+     * 按当前偏好与引擎能力构建本层文件任务（同时刷新 `state.dropped`）  
+     * 策略层统一收敛：先按用户偏好（要不要），再按引擎能力（能不能），最后选版本（哪个）
+     */
+    private buildFileTasks(): BaseFileTask[] {
+        const { selected, dropped } = resolveFiles(
+            this.resource.files ?? [],
+            this.options.capabilities,
+            readDownloadPreferences(),
+        );
+        this.state.dropped = dropped;
+
+        const metaChain = this.metaChain();
+        return selected.map((file, i) => this.options.fileTaskFactory(
+            this,
+            buildDownloadTarget(file, metaChain, i + 1, this.options.template),
+        ));
+    }
+
+    /**
+     * 只重建本层文件任务，保留子资源任务对象  
+     * 引擎能力变化后文件列表/编号可能不同，因此文件任务必须重算；子资源任务本身不受影响
+     */
+    private rebuildFileTasks(): void {
+        const fileTasks = this.buildFileTasks();
+        const resourceTasks = this.subTasks.filter(task => task.type === 'resource');
+        this.subTasks.splice(0, this.subTasks.length, ...fileTasks, ...resourceTasks);
+    }
+
+    /**
+     * 把引擎与随之派生的能力、叶子工厂换掉，并递归到子资源任务  
+     * 只改执行层，不动 `resource` / `phase` / `init`：资源数据仍在内存里，因此不需要重新展开
+     * @param transport 新引擎的传输器
+     */
+    private applyTransportRecursively(transport: Transport): void {
+        this.engine = transport.id;
+        this.options = {
+            ...this.options,
+            engine: transport.id,
+            capabilities: transport.capabilities,
+            fileTaskFactory: createFileTaskFactory(transport),
+        };
+        this.rebuildFileTasks();
+
+        for (const task of this.subTasks) {
+            if (task.type === 'resource') (task as BaseResourceTask).applyTransportRecursively(transport);
+        }
+    }
+
+    /**
+     * 改用另一个引擎从头下载整棵子树  
+     * - 已展开的资源直接复用（不重新请求 API），子资源任务对象也保留；
+     * - 引擎能力变化会影响“要哪些文件”，因此本层文件任务按新能力重算、全部重下；
+     * - 已经下载的旧文件不删除（`abort(false)`），它们仍在旧引擎的目的地里
+     * @param transport 新引擎的传输器
+     */
+    public async rebind(transport: Transport): Promise<void> {
+        if (this.options.engine === transport.id) return;
+
+        this.interrupt();
+        // 先用旧传输器级联清理在途传输；不删文件
+        await this.abort(false);
+        // 等仍在进行的展开收尾（展开忽略中断时退化为等它结束），避免与重新构建交错
+        await this.init.catch(() => undefined);
+
+        this.applyTransportRecursively(transport);
+        // 已展开（ready）时只重置子任务，不会重新展开；展开失败过的子资源会自行重新展开
+        this.reset();
+
+        await this.run();
     }
 
     /**

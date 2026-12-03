@@ -18,7 +18,6 @@ import { firstError } from './state.js';
 import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
 
 class OkFileTask extends BaseFileTask {
-    public engine = 'fake';
 
     protected async doRun(): Promise<void> {
         this.progress.total = 1;

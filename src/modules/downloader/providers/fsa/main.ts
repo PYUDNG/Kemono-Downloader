@@ -1,6 +1,6 @@
 import { logger as globalLogger, Queue, requestBufferInfo, toast } from "@/utils/main.js";
 import { TransportError } from "@/utils/types/errors.js";
-import { BaseResourceTask, FileTask } from "../../types/base/task.js";
+import { BaseResourceTask, createFileTaskFactory } from "../../types/base/task.js";
 import type { BaseFileTask } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
@@ -335,7 +335,7 @@ export default class FSADownloadProvider extends BaseDownloadProvider {
             resource,
             expand,
             template,
-            fileTaskFactory: (parent, target) => new FileTask(parent, target, fsaTransport),
+            fileTaskFactory: createFileTaskFactory(fsaTransport),
         });
         this.tasks.push(task);
         this.runWithRetry(task);

@@ -92,6 +92,12 @@ export interface TaskError {
 export interface TaskRuntimeState {
     name: Nullable<string>;
 
+    /**
+     * 该任务当前使用的下载器（引擎）标识  
+     * 任务树创建时钉住，只有“用当前下载器重新下载”才会改变；放在响应式状态里让徽标/菜单跟着更新
+     */
+    engine: string;
+
     /** 容器 expand 生命周期；叶子恒为 'ready' */
     phase: TaskPhase;
 

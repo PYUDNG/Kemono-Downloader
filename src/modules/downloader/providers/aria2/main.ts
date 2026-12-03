@@ -1,5 +1,5 @@
 import { debounce, logger as globalLogger, Nullable, saveAs, toast } from "@/utils/main.js";
-import { BaseResourceTask, FileTask } from "../../types/base/task.js";
+import { BaseResourceTask, createFileTaskFactory } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport, AttemptContext } from "../../types/base/transport.js";
 import { globalStorage, makeStorageRef } from "@/storage.js";
@@ -445,7 +445,7 @@ export default class Aria2DownloadProvider extends BaseDownloadProvider {
             resource,
             expand,
             template,
-            fileTaskFactory: (parent, target) => new FileTask(parent, target, aria2Transport),
+            fileTaskFactory: createFileTaskFactory(aria2Transport),
         });
         this.tasks.push(task);
         this.runWithRetry(task);

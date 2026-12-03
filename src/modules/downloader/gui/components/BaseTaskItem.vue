@@ -11,6 +11,7 @@ import { hasRetryableError } from '../../types/base/state.js';
 import { useTaskView } from '../composables/useTaskView.js';
 import { requestTaskConfirm, type TaskConfirmAction } from '../task-confirm.js';
 import { openTaskMenu } from '../task-menu.js';
+import { showsEngineBadge } from '../utils.js';
 import { i18nKeys } from '@/i18n/utils.js';
 import DownloadIcon from '~icons/prime/download'
 import FileIcon from '~icons/prime/file'
@@ -30,7 +31,6 @@ const $providerOptions = i18nKeys.$downloader.$settings.$provider.$options;
  * 任务行上的下载器徽标：任务在创建时钉住下载器，切换设置不会改变已有任务
  */
 const engineLabel = computed(() => t(`${$providerOptions}.${task.engine}`));
-
 // props
 const { task, isSubtask = false, loading = false } = defineProps<{
     /**
@@ -50,6 +50,12 @@ const { task, isSubtask = false, loading = false } = defineProps<{
      */
     loading?: boolean;
 }>();
+
+/**
+ * 是否显示下载器徽标  
+ * 根任务恒显示；子任务只在引擎已脱离本树时显示（被改绑到别的下载器的文件）
+ */
+const showEngineBadge = computed(() => showsEngineBadge(task, isSubtask));
 
 // emits
 const emit = defineEmits<{
@@ -245,10 +251,11 @@ function openMenu(e: Event): void {
                     <slot name="title" :task="task">
                         {{ task.name }}
                     </slot>
-                    <!-- 下载器徽标：子任务沿用父任务引擎，不重复显示 -->
+                    <!-- 下载器徽标：根任务恒显示；子任务只在引擎已脱离本树（改绑过）时显示 -->
                     <span
-                        v-if="!isSubtask"
+                        v-if="showEngineBadge"
                         class="shrink-0 rounded bg-surface-100 px-1.5 py-0.5 text-xs font-normal text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                        :title="t($common.$engineTooltip)"
                     >
                         {{ engineLabel }}
                     </span>

@@ -25,7 +25,6 @@ import type { ProviderType } from './provider.js';
 const storage = globalStorage.withKeys('downloader');
 
 class FailFileTask extends BaseFileTask {
-    public engine = 'fake';
     public attempts = 0;
     protected async doRun(): Promise<void> {
         this.attempts++;
@@ -44,7 +43,6 @@ class NonRetryableFileTask extends FailFileTask {
 }
 
 class OkFileTask extends BaseFileTask {
-    public engine = 'fake';
     protected async doRun(): Promise<void> {}
     protected async doAbort(): Promise<void> {}
     pause(): void {}
@@ -55,7 +53,6 @@ let releaseSlow: () => void = () => {};
 let slowGate: Promise<void> = new Promise(resolve => { releaseSlow = resolve; });
 
 class SlowFileTask extends BaseFileTask {
-    public engine = 'fake';
     protected async doRun(): Promise<void> {
         await slowGate;
     }
@@ -68,7 +65,6 @@ class SlowFileTask extends BaseFileTask {
  * 首次立即失败，重试时挂起，直到被 interrupt 打断
  */
 class HangingRetryFileTask extends BaseFileTask {
-    public engine = 'fake';
     public attempts = 0;
     private gate = Promise.withResolvers<void>();
 

@@ -18,7 +18,6 @@ import type { DownloadTarget, ExpandFn } from '../model.js';
 const storage = globalStorage.withKeys('downloader');
 
 class FlakyFileTask extends BaseFileTask {
-    public engine = 'fake';
     public attempts = 0;
 
     constructor(parent: BaseResourceTask | null, target: DownloadTarget, private readonly failures: number) {

@@ -110,18 +110,18 @@ describe('FileTask（传输器委托）', () => {
         expect(() => task.pause()).toThrow(FeatureNotSupportedError);
     });
 
-    it('rebind 切换引擎与传输器，下一次运行使用新传输器', async () => {
+    it('rebind 切换引擎与传输器，并用新传输器从头下载', async () => {
         const first = new OkTransport();
         const second = new OtherTransport();
         const task = new FileTask(null, target, first);
 
         expect(task.engine).toBe('fake');
 
-        task.rebind(second);
-        expect(task.engine).toBe('other');
+        await task.rebind(second);
 
-        await task.run();
+        expect(task.engine).toBe('other');
         expect(second.runs).toBe(1);
         expect(first.runs).toBe(0);
+        expect(task.progress.status).toBe('complete');
     });
 });

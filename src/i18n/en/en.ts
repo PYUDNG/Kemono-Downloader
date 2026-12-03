@@ -172,6 +172,7 @@ export default {
                     "error-summary-resources-append": ', plus {count} subtasks failed to load',
                     "error-summary-with-reason": '{summary} ({reason})',
                     "dropped-by-engine": 'Skipped {count} item(s) — not supported by the current downloader',
+                    "engine-tooltip": 'Downloader used by this task',
                     "error-reason-mixed": '{label} and {count} error types total',
                     errors: {
                         network: 'Network connection lost',
@@ -197,7 +198,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: 'Redownload with current downloader',
-                        message: 'Redownload the task <span class="text-primary">{name}</span> using the current downloader?<br>The file will be saved to the new downloader\'s directory, and current progress will be lost.',
+                        message: 'Redownload the task <span class="text-primary">{name}</span> using the current downloader?<br>The whole task tree restarts from scratch into the new downloader\'s directory;<br>File count and numbering may change if the new downloader supports different features.',
                         header: 'Redownload with Current Downloader',
                         accept: 'Redownload',
                         reject: 'Cancel',

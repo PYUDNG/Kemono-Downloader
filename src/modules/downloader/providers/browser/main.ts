@@ -1,5 +1,5 @@
 import { download, Queue, saveAs } from "@/utils/main.js";
-import { BaseResourceTask, FileTask } from "../../types/base/task.js";
+import { BaseResourceTask, createFileTaskFactory } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
 import { globalStorage } from "@/storage.js";
@@ -133,7 +133,7 @@ export default class BrowserDownloadProvider extends BaseDownloadProvider {
             resource,
             expand,
             template,
-            fileTaskFactory: (parent, target) => new FileTask(parent, target, browserTransport),
+            fileTaskFactory: createFileTaskFactory(browserTransport),
         });
         this.tasks.push(task);
         this.runWithRetry(task);
