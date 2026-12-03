@@ -21,13 +21,41 @@
 | 4 | 策略层：新增 `policy.ts` 的 `resolveFiles`（偏好 → 能力 → 选中 + 丢弃原因）；`FileSpec` 增加 `role`；适配器不再读 `noCoverFile`，封面候选交给策略层过滤 | `3507677` |
 | 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」+ 悬停文件名）；`DropReason`/`DroppedFile` 记录到 `TaskRuntimeState`；偏好改为框架注入 `ExpandFn` 与 `SiteAssets.fullFile`；适配器不再直接读 storage（`3dd192b`） | `3b4e796` |
 | 6 | 「用当前下载器重新下载」：`engine.ts` 暴露 `currentEngine`/`getTransport`，`FileTask.rebind` 支持改绑引擎，任务菜单 + 确认框 | `9b6612b` |
+| 7 | 候选 variants 模型：`FileCandidate { role, kind, variants }`；`textContent` 的 txt/html 与 `downloadOriginalImage` 的缩略图/原图都由策略层选择；`fullFile` → `fullFileVariants`，`ExpandFn`/`SiteAssets` 去掉 `preferences` | `9829523` |
+
+### 候选 variants 模型（阶段 7）
+
+**问题**：阶段 5 只是把偏好“传进去”，选择动作仍在适配器里（`formatContentText`/`formatContentHTML` 二选一、`fullFile` 内部决定缩略图还是原图）。适配器仍然知道偏好，因此仍可能按偏好裁剪产出（如 `textContent='none'` 时不产生 content 候选），策略层的判定沦为兜底。
+
+**改法**：候选不再携带“已选好的结果”，而是携带多个版本，由策略层挑一个。
+
+```ts
+interface FileVariant { id: 'default' | 'txt' | 'html' | 'thumbnail' | 'original'; name: string; create(): FileSpec }
+interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: FileVariant[] }
+```
+
+- `kind` 提到候选层：同一候选的各版本不会改变写入通道，因此能力判定无需先构造版本；
+- `resolveFiles` 变成三步：偏好（要不要）→ 能力（能不能）→ 版本（哪个）；偏好版本缺失时按 `default → thumbnail → original → txt → html` 退让（“要原图但没有原图”退到缩略图，视频只有 `default` 总能命中）；
+- `SiteAssets.fullFile` → `fullFileVariants(file, data): { default?, thumbnail?, original? }`，站点只拼 URL；
+- 文字内容同时给出 `content.txt`/`content.html` 两个版本；
+- `ExpandFn` 去掉第三个参数 `preferences`：适配器在类型层面就无法按偏好裁剪产出（阶段 5 的注入被此模型取代）；
+- `FileSpec` 去掉 `role`（角色只属于候选，最终文件不需要）。
+
+**惰性构造**：`create()` 只在被选中时调用 —— `formatContentText` 需要往 `document.body` 插一个 div 读 `innerText`（一次 DOM 解析），若两种格式都急切构造，就会为没选中的格式付代价、在无 DOM 环境下直接抛错。`name` 单独给出，丢弃提示不需要构造文件内容。
+
+**顺带修掉的两处语义问题**：
+
+- `resource.available` 不再受用户偏好影响（只看附件/封面是否全都拿不到可用版本）——“是否仅预览”是站点事实，与偏好无关；
+- 完全没有文字的纯文件帖不再产生空内容候选（以前 `textContent≠none` 时会存一个 `content.txt`）。
+
+**取舍**：站点测试从“断言最终 URL”改为“断言候选与版本”，选择逻辑由 `policy.test.ts` 覆盖，另加一个适配器+策略层联动用例（`pawchive.test.ts`）防止两层脱节。
 
 ### 能力模型（新增决策）
 
 - **能力（primitive）**：`download`（URL→文件）、`save`（内存→文件）、`delete`、`pause`、`concurrency`，由传输器声明；
 - **功能（feature）**：`textContent` / `abortFiles` / `pause` / `concurrent`，只用于设置界面，由 `FEATURE_CAPABILITY` 从能力派生；
-- **偏好（preference）**：用户要不要（文字内容、封面、原图），与能力无关；由框架读取后注入 `ExpandFn` / `SiteAssets.fullFile`，策略层负责“要不要”的过滤；
-- 候选过滤只看写入通道：`file.kind` 必须在引擎能力内。aria2 明确**不声明 `save`**（`saveAs` 只会存到浏览器下载目录，不属于 aria2 服务端保存），因此文字内容文件被过滤、附件编号从 1 开始。
+- **偏好（preference）**：用户要不要/要哪个版本（文字内容与格式、封面、原图），与能力无关；只由策略层读取（`readDownloadPreferences()` + `resolveFiles`），适配器既不读也不接收；
+- 候选过滤只看写入通道：`candidate.kind` 必须在引擎能力内。aria2 明确**不声明 `save`**（`saveAs` 只会存到浏览器下载目录，不属于 aria2 服务端保存），因此文字内容文件被过滤、附件编号从 1 开始。
 
 ### 顺序调整说明
 
@@ -40,15 +68,15 @@
 ### 下一步
 
 - 混合列表的 UI 增强（按下载器筛选/分组）——目前仅数据层支持 + 任务行徽标；
-- 把 `textContent` 的格式生成、`downloadOriginalImage` 的 URL 变体也收进策略层（需要候选 variants 模型）；
 - 容器级改绑（连同 `fileTaskFactory` 一起替换）；目前「用当前下载器重新下载」只支持文件任务。
 
 ### 验证
 
-- `npm test`：20 个文件 / 147 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`）；
+- `npm test`：20 个文件 / 155 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`，以及 `tests/helpers/candidates.ts`）；
 - `npm run typecheck`、`eslint`、`npm run build` 通过；
 - 实机（aria2）：合成请求 `content + attachment + cover` → 子任务为 `1_a.jpg`、`2_cover.png`，文字内容被能力过滤；测试任务已清理。
 - 脚本已写入 Violentmonkey（id 327）并在页面确认加载（5 个 Shadow 宿主）。
+- 阶段 7 实机复核（post `9998726`）：页面加载 5 个 Shadow 宿主、无新增报错；点「下载」后任务树正常创建（`resolveFiles` + 版本构造 + 传输器派发均未抛错）。本机 aria2 守护进程未运行，因此下载本身失败（任务行显示错误、页脚「失败任务 1 个 · 失败文件 1 个」），**未**观察到最终文件名与下载 URL；这两点由单测（站点候选/版本、策略选择、适配器+策略层联动）覆盖。
 - `FileTask.rebind` 由单测覆盖（切换 engine 与 transport 后下一次运行走新传输器）；菜单点击交互未做实机点击验证。
 
 ---

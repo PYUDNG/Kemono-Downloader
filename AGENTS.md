@@ -66,6 +66,9 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 6. **取消 = 中断在途操作，不是 abort 任务**
    `task.interrupt()` 会中断正在进行的传输/展开，但**不改变** `state.intent`，任务仍停在原来的错误状态、可以再次重试。真正的“取消任务”用 `task.abort()`。
 
+7. **文件选择只有策略层说了算**
+   站点适配器只产出候选 `FileCandidate { role, kind, variants }`（“有什么、有哪些版本”），由 `policy.resolveFiles` 决定：要不要（偏好）→ 能不能（引擎能力）→ 要哪个版本（`txt`/`html`、`thumbnail`/`original`）。适配器**不读偏好**，`ExpandFn` 也没有 `preferences` 参数；不要在任何站点代码里按偏好裁剪产出（例如“用户不要封面就不产生封面候选”），否则策略层会被绕过。`FileVariant.create()` 是惰性的，只有被选中的版本会构造。
+
 ## 常见陷阱
 
 | 陷阱 | 说明 |
@@ -74,6 +77,7 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 | `run()` 是单飞 | `_running ??= ...`，重复调用安全；子任务调度用 `isRunnable()`，它必须接受 `ongoing`（父任务可能在子资源 expand 期间启动） |
 | `queue.enqueue(fn, signal)` 被 abort 时 | 以**字符串** `'aborted'` reject，不是 Error；依赖 `interrupt` 标记在错误分类前拦截 |
 | 展开函数（`ExpandFn`） | 必须把 `signal` 透传给底层请求（`apiRequest` → `requestJsonWithStatus`），否则“取消重试”打不断展开 |
+| 在适配器里急切构造所有版本 | `formatContentText` 会往 `document.body` 插 div 读 `innerText`；`variant.create()` 只在被选中时调用，不要提前遍历 `variants` 去取数据 |
 | 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
 | 直接改 `README.md` / `readme/` | 这些是 `README.src.md` 的生成物，改源文件后跑 `npm run readme` |
 

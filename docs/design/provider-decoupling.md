@@ -155,7 +155,7 @@ resolveFiles(candidates, capabilities, preferences?)
 | 4 | 策略层：`resolveFiles` 统一应用偏好与能力，候选带 `role`；适配器不再读 `noCoverFile` | ✅ `3507677` |
 | 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」）；偏好由框架注入 `ExpandFn`/`SiteAssets.fullFile` | ✅ `3b4e796` |
 | 6 | 「用当前下载器重新下载」：`FileTask.rebind` + 菜单动作 + 确认框；`engine.ts` 暴露当前引擎与传输器 | ✅ `9b6612b` |
-| 7 | 候选 variants 模型：`FileCandidate { role, kind, variants }`，`textContent` 的格式与 `downloadOriginalImage` 的 URL 版本都由策略层选择；适配器不再接收偏好（`ExpandFn`/`SiteAssets` 去掉 `preferences`，`fullFile` → `fullFileVariants`） | ✅ 见 `docs/development-log.md` |
+| 7 | 候选 variants 模型：`FileCandidate { role, kind, variants }`，`textContent` 的格式与 `downloadOriginalImage` 的 URL 版本都由策略层选择；适配器不再接收偏好（`ExpandFn`/`SiteAssets` 去掉 `preferences`，`fullFile` → `fullFileVariants`） | ✅ `9829523` |
 
 ### 尚未实现
 
