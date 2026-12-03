@@ -170,6 +170,7 @@ export default {
                     "error-summary-resources": '{count} 個子任務展開失敗',
                     "error-summary-resources-append": '，另有 {count} 個子任務展開失敗',
                     "error-summary-with-reason": '{summary}（{reason}）',
+                    "dropped-by-engine": '已跳過 {count} 項（目前下載器不支援）',
                     "error-reason-mixed": '{label} 等 {count} 類錯誤',
                     errors: {
                         network: '網路連線中斷',

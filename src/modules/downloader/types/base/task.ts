@@ -20,7 +20,7 @@ import type {
 } from "../model.js";
 import type { ProviderType } from "./provider.js";
 import type { EngineCapability } from "./capabilities.js";
-import { resolveFiles } from "../../policy.js";
+import { readDownloadPreferences, resolveFiles } from "../../policy.js";
 
 /**
  * 资源任务构造选项
@@ -75,6 +75,7 @@ export abstract class BaseTask {
         retryAt: null,
         retrying: false,
         disposed: false,
+        dropped: [],
     });
 
     public abstract get progress(): Readonly<Progress>;
@@ -620,6 +621,7 @@ export class BaseResourceTask extends BaseTask {
         this.state.retrying = true;
         this.state.retryAt = null;
         this.state.phase = 'expanding';
+        this.state.dropped = [];
 
         const controller = new AbortController();
         this.expandController = controller;
@@ -628,7 +630,9 @@ export class BaseResourceTask extends BaseTask {
 
         try {
             // 展开资源（填充 name/meta/files/children）
-            await this.options.expand(this.resource, controller.signal);
+            // 偏好由框架读取后注入，适配器不再直接读全局设置
+            const preferences = readDownloadPreferences();
+            await this.options.expand(this.resource, controller.signal, preferences);
 
             // 取消/移除期间不再构建子树
             if (this.state.disposed || this.aborted) {
@@ -641,7 +645,8 @@ export class BaseResourceTask extends BaseTask {
 
             // 构建文件子任务
             // 策略层统一收敛：先按用户偏好（要不要），再按引擎能力（能不能）
-            const { selected } = resolveFiles(this.resource.files ?? [], this.options.capabilities);
+            const { selected, dropped } = resolveFiles(this.resource.files ?? [], this.options.capabilities, preferences);
+            this.state.dropped = dropped;
             const metaChain = this.metaChain();
             const nextTasks: TaskLike[] = [];
             selected.forEach((file, i) => {

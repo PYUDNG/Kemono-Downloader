@@ -5,6 +5,7 @@ import type { PostApiResponse } from './api-types/post.js';
 import type { PostsApiResponse } from './api-types/posts.js';
 import type { ProfileApiResponse } from './api-types/profile.js';
 import type { DownloadRequest } from '../types.js';
+import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
 
 /**
  * 页面挂载配置：下载按钮如何注入到宿主页面DOM
@@ -108,7 +109,7 @@ export interface SiteAssets {
      * `preview_only`文件原始未导入：旧格式下仅`img.`缩略图可访问；新API提供`temp_url`时可获取原始文件
      * @returns 下载URL；当前无法下载（如附件尚未落盘且无临时URL）时返回`null`，调用方应跳过该文件
      */
-    fullFile(file: Partial<FileItem>, data: PostApiResponse): string | null;
+    fullFile(file: Partial<FileItem>, data: PostApiResponse, preferences?: DownloadPreferences): string | null;
     /**
      * Discord等特殊资源的文件URL（无previews信息时）
      */

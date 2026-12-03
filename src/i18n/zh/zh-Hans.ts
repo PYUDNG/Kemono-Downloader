@@ -171,6 +171,7 @@ export default {
                     "error-summary-resources": '{count} 个子任务展开失败',
                     "error-summary-resources-append": '，另有 {count} 个子任务展开失败',
                     "error-summary-with-reason": '{summary}（{reason}）',
+                    "dropped-by-engine": '已跳过 {count} 项（当前下载器不支持）',
                     "error-reason-mixed": '{label} 等 {count} 类错误',
                     errors: {
                         network: '网络连接中断',

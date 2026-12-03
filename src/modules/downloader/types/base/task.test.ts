@@ -14,8 +14,11 @@ vi.mock('@/styling.js', () => ({
 
 // #endregion
 
+import { globalStorage } from '@/storage.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
 import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
+
+const storage = globalStorage.withKeys('downloader');
 
 /** 测试用叶子任务：立即完成 */
 class FakeFileTask extends BaseFileTask {
@@ -110,7 +113,7 @@ describe('BaseResourceTask', () => {
         await task.init;
 
         // 第二个参数是本次展开的中断信号（一键重试取消时用）
-        expect(expand).toHaveBeenCalledWith(resource, expect.any(AbortSignal));
+        expect(expand).toHaveBeenCalledWith(resource, expect.any(AbortSignal), expect.any(Object));
         expect(task.name).toBe('Test Resource');
         expect(task.subTasks).toHaveLength(1);
         expect(task.subTasks[0].type).toBe('file');
@@ -120,11 +123,12 @@ describe('BaseResourceTask', () => {
     });
 
     it('引擎不支持 textContent 时过滤文字内容文件，{P} 从 1 开始', async () => {
+        storage.set('textContent', 'txt');
         const { task } = makeResourceTask({
             template: '{P}_{Name}',
             capabilities: ['download'],
             files: [
-                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
+                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello', role: 'content' },
                 { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
             ],
         });
@@ -132,14 +136,19 @@ describe('BaseResourceTask', () => {
 
         expect(task.subTasks).toHaveLength(1);
         expect((task.subTasks[0] as BaseFileTask).target.path).toBe('1_a.jpg');
+        // 被能力丢弃的候选记录在任务状态里，供 UI 提示
+        expect(task.state.dropped).toEqual([
+            { name: 'content.txt', role: 'content', reason: 'engine-capability' },
+        ]);
     });
 
     it('引擎支持 textContent 时保留文字内容文件，附件从 2 开始编号', async () => {
+        storage.set('textContent', 'txt');
         const { task } = makeResourceTask({
             template: '{P}_{Name}',
             capabilities: ['download', 'save'],
             files: [
-                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
+                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello', role: 'content' },
                 { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
             ],
         });

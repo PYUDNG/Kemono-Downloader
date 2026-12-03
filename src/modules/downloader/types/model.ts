@@ -118,6 +118,22 @@ export interface TaskRuntimeState {
 
     /** 被 remove；所有循环在下一个检查点退出 */
     disposed: boolean;
+
+    /** 策略层丢弃的候选（仅保留名称/角色/原因，不含文件数据） */
+    dropped: DroppedFile[];
+}
+
+/** 候选被丢弃的原因 */
+export type DropReason = 'preference' | 'engine-capability';
+
+/**
+ * 策略层丢弃的候选  
+ * 只保留展示所需信息，避免把文件内容塞进运行时状态
+ */
+export interface DroppedFile {
+    name: string;
+    role?: FileRole;
+    reason: DropReason;
 }
 
 /**
@@ -232,11 +248,27 @@ export interface DownloadTarget {
 }
 
 /**
+ * 影响“要哪些文件”的用户偏好  
+ * 由框架读取后注入展开函数与策略层，站点适配器不再直接读全局设置
+ */
+export interface DownloadPreferences {
+    textContent: 'none' | 'txt' | 'html';
+    noCoverFile: boolean;
+    downloadOriginalImage: boolean;
+}
+
+/**
  * 展开函数  
  * 由 site adapter 提供：将stub资源（只有`source`）展开为实体（填充`name`/`meta`/`files`/`children`）  
- * `signal` 被 abort 时应尽快放弃本次请求（一键重试的取消会用到）
+ * @param resource 待展开的资源
+ * @param signal 被 abort 时应尽快放弃本次请求（一键重试的取消会用到）
+ * @param preferences 框架注入的用户偏好；省略时适配器可回退读取全局设置（仅供直接调用/测试）
  */
-export type ExpandFn = (resource: Resource, signal?: AbortSignal) => Promise<void>;
+export type ExpandFn = (
+    resource: Resource,
+    signal?: AbortSignal,
+    preferences?: DownloadPreferences,
+) => Promise<void>;
 
 /**
  * 任务树的公共视图  

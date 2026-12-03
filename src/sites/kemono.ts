@@ -8,6 +8,7 @@ import { toThumbnailPath } from './kemono-family/file-path.js';
 import { registerSiteFilenameSetting } from './kemono-family/settings.js';
 import { createKemonoCreatorModule, createKemonoPostModule } from './kemono-family/flows/index.js';
 import type { SiteAssets, SiteCapabilities } from './kemono-family/types.js';
+import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
 import type { Resource } from '@/modules/downloader/types/model.js';
 import type { Site } from './types.js';
 
@@ -69,13 +70,13 @@ export const assets: SiteAssets = {
         return `https://img.${ location.host }/thumbnail/data${ toThumbnailPath(path) }`;
     },
 
-    fullFile(file, data) {
+    fullFile(file, data, preferences) {
         if (!file.path) return null;
         // 非图片附件（视频/压缩包等）：始终走原始文件服务器子域，不应用「下载原图」开关
         if (!isImageFile(file)) {
             return fullFileURL(file.path);
         }
-        if (storage.get('downloadOriginalImage')) {
+        if (preferences?.downloadOriginalImage ?? storage.get('downloadOriginalImage')) {
             const preview = data.previews?.find(p => p.path === file.path);
             // preview.server be like: 'https://n3.kemono.cr'
             const server = preview?.server ?? `https://n1.${ location.host }`;
@@ -108,8 +109,8 @@ const resolve = createPostsResolver();
  * 展开资源  
  * 委托给Kemono系站点通用展开逻辑
  */
-async function expand(resource: Resource, signal?: AbortSignal): Promise<void> {
-    await expandPostResource({ api, assets, capabilities }, resource, signal);
+async function expand(resource: Resource, signal?: AbortSignal, preferences?: DownloadPreferences): Promise<void> {
+    await expandPostResource({ api, assets, capabilities }, resource, signal, preferences);
 }
 
 // #region 站点定义

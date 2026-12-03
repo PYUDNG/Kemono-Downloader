@@ -165,6 +165,23 @@ export function useTaskView(task: TaskLike) {
         });
     });
 
+    /**
+     * 被引擎能力丢弃的候选（按偏好丢弃的不提示，那是用户自己的选择）
+     */
+    const droppedByEngine = computed(() => task.state.dropped.filter(
+        item => item.reason === 'engine-capability',
+    ));
+
+    const droppedHint = computed(() => {
+        const count = droppedByEngine.value.length;
+        return count > 0 ? t($common.$droppedByEngine, { count }) : '';
+    });
+
+    /** 悬停时列出被跳过的文件名 */
+    const droppedTooltip = computed(() => droppedByEngine.value
+        .map(item => item.name)
+        .join('\n'));
+
     return {
         statusView,
         hasPercentage,
@@ -172,5 +189,7 @@ export function useTaskView(task: TaskLike) {
         errorText,
         errorTooltip,
         retryLabel,
+        droppedHint,
+        droppedTooltip,
     };
 }

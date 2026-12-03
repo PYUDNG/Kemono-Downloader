@@ -6,7 +6,7 @@ import { globalStorage } from '@/storage.js';
 import { formatContentHTML, formatContentText } from '@/modules/downloader/utils/main.js';
 import type { FileItem, PostInfo } from './api-types/common.js';
 import type { PostApiResponse } from './api-types/post.js';
-import type { FileSpec, Resource, ResourceMeta } from '@/modules/downloader/types/model.js';
+import type { DownloadPreferences, FileSpec, Resource, ResourceMeta } from '@/modules/downloader/types/model.js';
 import type { DownloadRequest } from '../types.js';
 import type { KemonoFamilyDeps } from './types.js';
 
@@ -116,8 +116,9 @@ function buildDownloadFile(
     family: KemonoFamilyDeps,
     file: Partial<FileItem>,
     data: PostApiResponse,
+    preferences?: DownloadPreferences,
 ): Extract<FileSpec, { kind: 'download' }> | null {
-    const url = family.assets.fullFile(file, data);
+    const url = family.assets.fullFile(file, data, preferences);
     if (!url) return null;
     const name = resolveFileName(file, url);
     if (!name) return null;
@@ -139,6 +140,7 @@ export async function expandPostResource(
     family: KemonoFamilyDeps,
     resource: Resource,
     signal?: AbortSignal,
+    preferences?: DownloadPreferences,
 ): Promise<void> {
     // 合集：子资源各自展开，无需处理
     if (resource.type === 'posts') return;
@@ -181,7 +183,7 @@ export async function expandPostResource(
 
     // 文字内容（插入到最前面；内容未完整导入的帖子同样提供完整文字，可保存）
     // 注意：是否保留由策略层按用户偏好 + 引擎能力决定（content 角色）
-    const textContent = storage.get('textContent');
+    const textContent = preferences?.textContent ?? storage.get('textContent');
     if (textContent !== 'none') {
         const sourceHTML = data.post.content;
         const content = textContent === 'txt' ?
@@ -198,7 +200,7 @@ export async function expandPostResource(
 
     // 文件（附件 + 封面）
     for (const file of data.post.attachments) {
-        const spec = buildDownloadFile(family, file, data);
+        const spec = buildDownloadFile(family, file, data, preferences);
         if (spec) files.push({ ...spec, role: 'attachment' });
         else unavailable++;
     }
@@ -206,7 +208,7 @@ export async function expandPostResource(
     // 封面图：是否下载由策略层按用户偏好决定（cover 角色）
     const cover = data.post.file;
     if (cover?.path || cover?.temp_url || cover?.temp_download_url) {
-        const spec = buildDownloadFile(family, cover, data);
+        const spec = buildDownloadFile(family, cover, data, preferences);
         if (spec) files.push({ ...spec, role: 'cover' });
         else unavailable++;
     }

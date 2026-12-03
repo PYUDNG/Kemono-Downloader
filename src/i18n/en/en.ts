@@ -171,6 +171,7 @@ export default {
                     "error-summary-resources": '{count} subtasks failed to load',
                     "error-summary-resources-append": ', plus {count} subtasks failed to load',
                     "error-summary-with-reason": '{summary} ({reason})',
+                    "dropped-by-engine": 'Skipped {count} item(s) — not supported by the current downloader',
                     "error-reason-mixed": '{label} and {count} error types total',
                     errors: {
                         network: 'Network connection lost',

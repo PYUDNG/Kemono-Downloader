@@ -103,7 +103,7 @@ defineSlots<{
  * @param num 进度数值
  */
 const toProgressString = (num: number) => num > -1 ? num.toString() : t($common.$unknown);
-const { statusView, hasPercentage, percent, errorText, errorTooltip, retryLabel } = useTaskView(task);
+const { statusView, hasPercentage, percent, errorText, errorTooltip, retryLabel, droppedHint, droppedTooltip } = useTaskView(task);
 const progress = computed(() => Object.assign({
     color: statusView.value.color,
     percentage: percent.value,
@@ -284,6 +284,13 @@ function openMenu(e: Event): void {
                     :title="errorTooltip"
                 >
                     {{ errorText }}
+                </div>
+                <div
+                    v-if="droppedHint"
+                    class="mt-1 text-xs leading-5 text-surface-500 dark:text-surface-400"
+                    :title="droppedTooltip"
+                >
+                    {{ droppedHint }}
                 </div>
             </div>
 

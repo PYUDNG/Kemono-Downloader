@@ -52,7 +52,7 @@ describe('策略层 resolveFiles', () => {
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
-        expect(dropped).toEqual([{ candidate: content, reason: 'preference' }]);
+        expect(dropped).toEqual([{ name: 'content.txt', role: 'content', reason: 'preference' }]);
     });
 
     it('用户偏好 noCoverFile=true 时丢弃封面（原因 preference）', () => {
@@ -63,7 +63,7 @@ describe('策略层 resolveFiles', () => {
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
-        expect(dropped).toEqual([{ candidate: cover, reason: 'preference' }]);
+        expect(dropped).toEqual([{ name: 'cover.png', role: 'cover', reason: 'preference' }]);
     });
 
     it('引擎缺少 save 能力时丢弃文字内容（原因 engine-capability）', () => {
@@ -74,12 +74,12 @@ describe('策略层 resolveFiles', () => {
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
-        expect(dropped).toEqual([{ candidate: content, reason: 'engine-capability' }]);
+        expect(dropped).toEqual([{ name: 'content.txt', role: 'content', reason: 'engine-capability' }]);
     });
 
     it('偏好与能力同时不满足时，按偏好先判定（原因 preference）', () => {
         const { dropped } = resolveFiles([content], [], prefs({ textContent: 'none' }));
-        expect(dropped).toEqual([{ candidate: content, reason: 'preference' }]);
+        expect(dropped).toEqual([{ name: 'content.txt', role: 'content', reason: 'preference' }]);
     });
 
     it('没有角色的候选只受能力约束', () => {

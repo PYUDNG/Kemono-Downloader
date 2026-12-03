@@ -10,6 +10,7 @@ import { isImageFile } from './kemono-family/file-type.js';
 import { isHlsUrl, toThumbnailPath } from './kemono-family/file-path.js';
 import { createKemonoCreatorModule, createKemonoPostModule } from './kemono-family/flows/index.js';
 import type { SiteAssets, SiteCapabilities } from './kemono-family/types.js';
+import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
 import type { Resource } from '@/modules/downloader/types/model.js';
 import type { Site } from './types.js';
 
@@ -56,7 +57,7 @@ export const assets: SiteAssets = {
      * - `preview_only`（原始文件未导入）：开启「下载原图」且有临时URL时下载原文件，否则回退`img.`缩略图
      * - `deferred`（尚未落盘）：无`path`，只能使用临时URL；临时URL也未生成时返回`null`（无法下载）
      */
-    fullFile(file, _data) {
+    fullFile(file, _data, preferences) {
         // 转码附件的直链下载地址（优先于m3u8播放列表）
         if (file.temp_download_url) return file.temp_download_url;
 
@@ -69,7 +70,7 @@ export const assets: SiteAssets = {
             // 非图片没有缩略图可用，只能走临时URL
             if (!isImage) return tempURL;
             if (!file.path) return tempURL;
-            return storage.get('downloadOriginalImage') && tempURL ?
+            return (preferences?.downloadOriginalImage ?? storage.get('downloadOriginalImage')) && tempURL ?
                 tempURL :
                 thumbnailURL(file.path);
         }
@@ -79,7 +80,7 @@ export const assets: SiteAssets = {
 
         // 常规文件：非图片始终走原文件URL；图片按「下载原图」开关
         const original = `https://file.${ location.host }/data${ file.path }`;
-        if (!isImage || storage.get('downloadOriginalImage')) return original;
+        if (!isImage || (preferences?.downloadOriginalImage ?? storage.get('downloadOriginalImage'))) return original;
         return thumbnailURL(file.path);
     },
 };
@@ -122,8 +123,8 @@ const resolve = createPostsResolver();
  * 委托给Kemono系站点通用展开逻辑；文件可用性由API逐文件标记（`preview_only`/`deferred`），
  * 新API的临时URL（`temp_url`/`temp_download_url`）使未导入的文件同样可下载
  */
-async function expand(resource: Resource, signal?: AbortSignal): Promise<void> {
-    await expandPostResource({ api, assets, capabilities }, resource, signal);
+async function expand(resource: Resource, signal?: AbortSignal, preferences?: DownloadPreferences): Promise<void> {
+    await expandPostResource({ api, assets, capabilities }, resource, signal, preferences);
 }
 
 // #region 站点定义
