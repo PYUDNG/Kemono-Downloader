@@ -6,7 +6,7 @@ import i18n, { i18nKeys } from "@/i18n/main.js";
 import { globalStorage, makeStorageRef } from '@/storage.js';
 import App from './gui/app.vue';
 import AppTaskDetail from './gui/app-taskdetail.vue';
-import { computed, markRaw, reactive } from "vue";
+import { computed, markRaw, reactive, watch } from "vue";
 import FilenameHelpComp from "./gui/setting-help/Filename.vue";
 import ProviderHelpComp from "./gui/setting-help/Provider.vue";
 import { BaseDownloadProvider, Feature } from "./types/base/provider.js";
@@ -67,7 +67,6 @@ registerModule({
             }))),
         },
         value: makeStorageRef('provider', storage, true, false),
-        reload: true,
         group: 'regular',
     }, {
         id: 'filename',
@@ -197,10 +196,21 @@ registerModule({
 });
 
 // 初始化下载器：任务归 TaskStore 所有，provider 只是“当前默认下载方式”
-// 共享同一个 store，后续才能让不同下载器的任务混在同一份列表里（见 docs/design/provider-decoupling.md）
+// 共享同一个 store，因此不同下载器的任务可以混在同一份列表里（见 docs/design/provider-decoupling.md）
 const taskStore = new TaskStore();
-const providerType: ProviderType = storage.get('provider');
-const provider = reactive(new providers[providerType](taskStore)) as unknown as BaseDownloadProvider;
+
+function createProvider(type: ProviderType): BaseDownloadProvider {
+    return reactive(new providers[type](taskStore)) as unknown as BaseDownloadProvider;
+}
+
+let provider = createProvider(storage.get('provider'));
+
+// 热切换：只替换“新建任务使用的下载器”；已有任务各自钉住了 engine，会继续用原下载器完成
+watch(currentProvider, value => {
+    const type = (value ?? storage.default('provider')) as ProviderType;
+    if (!(type in providers) || provider.name === type) return;
+    provider = createProvider(type);
+});
 
 // 创建GUI
 const { host: hostTaskDetail } = createShadowApp(AppTaskDetail, {

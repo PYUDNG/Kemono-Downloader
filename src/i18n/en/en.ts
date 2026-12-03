@@ -245,7 +245,7 @@ export default {
             "feature-not-supported": 'The current downloader ({provider}) does not support this setting',
             provider: {
                 label: 'Provider',
-                caption: 'Uses the browser default downloader by default. Others offer unique advantages but require compatibility testing.',
+                caption: 'Uses the browser default downloader by default; others have their own advantages but need compatibility testing. Switching only affects new downloads, while started tasks finish with their original downloader.',
                 options: {
                     browser: 'Browser Built-in',
                     fsa: 'File System API',

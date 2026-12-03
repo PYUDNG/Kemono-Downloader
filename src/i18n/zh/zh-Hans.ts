@@ -245,7 +245,7 @@ export default {
             "feature-not-supported": '当前下载器（{provider}）不支持修改此设置',
             provider: {
                 label: '下载器',
-                caption: '默认使用浏览器内置下载器；其它下载器有其独特优势，但需要自行测试和您的浏览器的兼容性',
+                caption: '默认使用浏览器内置下载器，其它下载器有各自优势但需自行测试兼容性；切换后仅影响新发起的下载，已开始的任务会继续用原下载器完成',
                 options: {
                     browser: '浏览器内置下载器',
                     fsa: 'File System API',

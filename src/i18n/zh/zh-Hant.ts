@@ -244,7 +244,7 @@ export default {
             "feature-not-supported": '當前下載器（{provider}）不支援修改此設定',
             provider: {
                 label: '下載器',
-                caption: '預設使用瀏覽器內建下載器；其他下載器有其獨特優勢，但需要自行測試與瀏覽器的相容性',
+                caption: '預設使用瀏覽器內建下載器，其他下載器有各自優勢但需自行測試相容性；切換後僅影響新發起的下載，已開始的任務會繼續用原下載器完成',
                 options: {
                     browser: '瀏覽器內建下載器',
                     fsa: 'File System API',
