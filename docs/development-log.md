@@ -19,12 +19,14 @@
 | 3 | 热切换：设置变化只替换“当前默认下载器”，已有任务继续用原引擎；移除 `reload` 提示并更新三语言说明 | `823ffc6` |
 | 2b | 能力模型拆成 primitive：`download/save/delete/pause/concurrency`；`Feature` 由能力派生（`FEATURE_CAPABILITY` 单一映射）；候选按写入通道（`kind`）过滤；aria2 不声明 `save` | `0f2a543` |
 | 4 | 策略层：新增 `policy.ts` 的 `resolveFiles`（偏好 → 能力 → 选中 + 丢弃原因）；`FileSpec` 增加 `role`；适配器不再读 `noCoverFile`，封面候选交给策略层过滤 | `3507677` |
+| 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」+ 悬停文件名）；`DropReason`/`DroppedFile` 记录到 `TaskRuntimeState`；偏好改为框架注入 `ExpandFn` 与 `SiteAssets.fullFile`；适配器不再直接读 storage（`3dd192b`） | `3b4e796` |
+| 6 | 「用当前下载器重新下载」：`engine.ts` 暴露 `currentEngine`/`getTransport`，`FileTask.rebind` 支持改绑引擎，任务菜单 + 确认框 | `9b6612b` |
 
 ### 能力模型（新增决策）
 
 - **能力（primitive）**：`download`（URL→文件）、`save`（内存→文件）、`delete`、`pause`、`concurrency`，由传输器声明；
 - **功能（feature）**：`textContent` / `abortFiles` / `pause` / `concurrent`，只用于设置界面，由 `FEATURE_CAPABILITY` 从能力派生；
-- **偏好（preference）**：用户要不要（文字内容、封面、原图），与能力无关，后续由策略层统一应用；
+- **偏好（preference）**：用户要不要（文字内容、封面、原图），与能力无关；由框架读取后注入 `ExpandFn` / `SiteAssets.fullFile`，策略层负责“要不要”的过滤；
 - 候选过滤只看写入通道：`file.kind` 必须在引擎能力内。aria2 明确**不声明 `save`**（`saveAs` 只会存到浏览器下载目录，不属于 aria2 服务端保存），因此文字内容文件被过滤、附件编号从 1 开始。
 
 ### 顺序调整说明
@@ -37,17 +39,17 @@
 
 ### 下一步
 
-- 「用当前下载器重试」的显式改绑动作（需先给用户提示目标目录会变化）；
 - 混合列表的 UI 增强（按下载器筛选/分组）——目前仅数据层支持 + 任务行徽标；
-- 策略层丢弃项的 UI 提示（`resolveFiles` 已返回 `reason`，尚未展示）；
-- 把 `textContent` 的格式生成、`downloadOriginalImage` 的 URL 变体也收进策略层（需要候选 variants 模型）。
+- 把 `textContent` 的格式生成、`downloadOriginalImage` 的 URL 变体也收进策略层（需要候选 variants 模型）；
+- 容器级改绑（连同 `fileTaskFactory` 一起替换）；目前「用当前下载器重新下载」只支持文件任务。
 
 ### 验证
 
-- `npm test`：20 个文件 / 146 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`）；
+- `npm test`：20 个文件 / 147 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`）；
 - `npm run typecheck`、`eslint`、`npm run build` 通过；
 - 实机（aria2）：合成请求 `content + attachment + cover` → 子任务为 `1_a.jpg`、`2_cover.png`，文字内容被能力过滤；测试任务已清理。
 - 脚本已写入 Violentmonkey（id 327）并在页面确认加载（5 个 Shadow 宿主）。
+- `FileTask.rebind` 由单测覆盖（切换 engine 与 transport 后下一次运行走新传输器）；菜单点击交互未做实机点击验证。
 
 ---
 

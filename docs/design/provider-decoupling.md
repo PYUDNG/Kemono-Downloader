@@ -44,7 +44,7 @@
 | 切换后新发起的下载 | 用新引擎 |
 | 重试一个旧任务（行内/一键重试） | 默认仍用任务自己的引擎，目标目录不变 |
 
-**逃生口**：提供显式的「用当前下载器重试」动作（单个任务）。它会把该任务重新钉到当前引擎并从头开始；因为目标目录可能变化，执行前需要提示。默认路径永远不自动改绑。
+**逃生口**：「用当前下载器重新下载」动作（见阶段 6），仅对文件任务；执行前有确认框提示目标目录会变化。默认路径永远不自动改绑。
 
 ## 4. 数据模型
 
@@ -97,14 +97,15 @@ resolveFiles(candidates, capabilities, preferences?)
 - 先判偏好（要不要）：`role='content'` 依赖 `textContent !== 'none'`，`role='cover'` 依赖 `!noCoverFile`；
 - 再判能力（能不能）：`file.kind`（`download` / `save`）必须在引擎能力内；
 - 顺序不变，`{P}` 编号基于 `selected` 计算，因此不会出现“被过滤项仍占号”；
-- 被丢弃项带原因返回，UI 提示待接入。
+- 被丢弃项带原因返回；任务行对 `engine-capability` 的丢弃显示「已跳过 N 项（当前下载器不支持）」，悬停列出文件名。
 
-**角色归属**：`role` 由站点适配器标注（只有它知道这个文件是附件、封面还是文字内容），策略层只消费标签，不做启发式猜测。
+- **角色归属**：`role` 由站点适配器标注（只有它知道这个文件是附件、封面还是文字内容），策略层只消费标签，不做启发式猜测。
+- **偏好归属**：框架读取偏好后注入 `ExpandFn`（第三个参数）与 `SiteAssets.fullFile`；适配器不再直接读全局设置（未注入时经 `policy.readDownloadPreferences()` 读取，供直接调用/测试兜底）。
 
 **当前遗留**：
 
-- `textContent` 的**内容格式**（txt/html）仍由适配器读取偏好后生成；偏好为 `none` 时适配器不产生 content 候选，策略层的 `preference` 判定对 content 目前是兜底；
-- `downloadOriginalImage` 仍是 `SiteAssets.fullFile` 内的 URL 选择（内容变体），未进入 `resolveFiles`。后续可把候选扩展为“带 variants”，由策略层选择变体。
+- `textContent` 的**内容格式**（txt/html）仍由适配器按注入的偏好生成；偏好为 `none` 时适配器不产生 content 候选，策略层的 `preference` 判定对 content 目前是兜底；
+- `downloadOriginalImage` 仍是 `SiteAssets.fullFile` 内的 URL 选择（内容变体），但已改为接收注入的 `preferences`；后续可把候选扩展为“带 variants”，由策略层选择变体。
 
 - 候选过滤只看**写入通道**：`file.kind`（`download` / `save`）必须在引擎能力里；aria2 不声明 `save`，因此文字内容文件被过滤，附件编号从 1 开始；
 - `TaskLike.provider` → `TaskLike.engine`；
@@ -138,13 +139,14 @@ resolveFiles(candidates, capabilities, preferences?)
 | 3 | 切换设置只替换“当前默认下载器”，已有任务各自钉住 engine 继续完成；移除 `reload` 提示 | ✅ `823ffc6` |
 | 2b | 能力 primitive / UI feature 拆分，aria2 不声明 `save` | ✅ `0f2a543` |
 | 4 | 策略层：`resolveFiles` 统一应用偏好与能力，候选带 `role`；适配器不再读 `noCoverFile` | ✅ `3507677` |
+| 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」）；偏好由框架注入 `ExpandFn`/`SiteAssets.fullFile` | ✅ `3b4e796` |
+| 6 | 「用当前下载器重新下载」：`FileTask.rebind` + 菜单动作 + 确认框；`engine.ts` 暴露当前引擎与传输器 | ✅ `9b6612b` |
 
 ### 尚未实现
 
-- 「用当前下载器重试」的显式改绑动作（单个任务重新钉住 engine 并从头开始）。默认路径不会自动改绑，避免目标目录被悄悄改变；该动作需要在执行前提示“文件会保存到新下载器的目录”，留作后续增强。
 - 混合列表目前是“数据层支持 + 徽标区分”，尚无按下载器筛选/分组等 UI 增强。
-- 被策略层丢弃的候选目前只返回 `reason`，尚未在 UI 上提示（例如“已忽略：当前下载器不支持文字内容”）。
-- `textContent` 的格式生成与 `downloadOriginalImage` 的 URL 变体仍在站点层，尚未进入策略层（见 4.1 遗留）。
+- `textContent` 的内容格式生成与 `downloadOriginalImage` 的 URL 变体仍在站点层（已接收注入的偏好，但变体选择未进入策略层；见 4.1 遗留）。
+- 改绑目前只支持**文件任务**（叶子）；容器级改绑需要连同 `fileTaskFactory` 一起替换，留作后续。
 
 ## 9. 风险与回滚
 
