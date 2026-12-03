@@ -180,6 +180,7 @@ export async function expandPostResource(
     let unavailable = 0;
 
     // 文字内容（插入到最前面；内容未完整导入的帖子同样提供完整文字，可保存）
+    // 注意：是否保留由策略层按用户偏好 + 引擎能力决定（content 角色）
     const textContent = storage.get('textContent');
     if (textContent !== 'none') {
         const sourceHTML = data.post.content;
@@ -191,21 +192,22 @@ export async function expandPostResource(
             name: textContent === 'txt' ? 'content.txt' : 'content.html',
             path: '__internal_content__',
             data: content,
+            role: 'content',
         });
     }
 
     // 文件（附件 + 封面）
     for (const file of data.post.attachments) {
         const spec = buildDownloadFile(family, file, data);
-        if (spec) files.push(spec);
+        if (spec) files.push({ ...spec, role: 'attachment' });
         else unavailable++;
     }
 
-    // 封面图（用户未指定不下载时）
+    // 封面图：是否下载由策略层按用户偏好决定（cover 角色）
     const cover = data.post.file;
-    if (!storage.get('noCoverFile') && (cover?.path || cover?.temp_url || cover?.temp_download_url)) {
+    if (cover?.path || cover?.temp_url || cover?.temp_download_url) {
         const spec = buildDownloadFile(family, cover, data);
-        if (spec) files.push(spec);
+        if (spec) files.push({ ...spec, role: 'cover' });
         else unavailable++;
     }
 

@@ -20,6 +20,7 @@ import type {
 } from "../model.js";
 import type { ProviderType } from "./provider.js";
 import type { EngineCapability } from "./capabilities.js";
+import { resolveFiles } from "../../policy.js";
 
 /**
  * 资源任务构造选项
@@ -639,14 +640,11 @@ export class BaseResourceTask extends BaseTask {
             this.name = this.resource.name ?? null;
 
             // 构建文件子任务
-            // 只保留引擎具备对应写入能力（download / save）的候选；
-            // 例如 aria2 未声明 save，站点按全局设置插入的文字内容文件会被过滤，不再占用编号
-            const files = (this.resource.files ?? []).filter(file =>
-                this.options.capabilities.includes(file.kind),
-            );
+            // 策略层统一收敛：先按用户偏好（要不要），再按引擎能力（能不能）
+            const { selected } = resolveFiles(this.resource.files ?? [], this.options.capabilities);
             const metaChain = this.metaChain();
             const nextTasks: TaskLike[] = [];
-            files.forEach((file, i) => {
+            selected.forEach((file, i) => {
                 nextTasks.push(this.options.fileTaskFactory(
                     this,
                     buildDownloadTarget(file, metaChain, i + 1, this.options.template),

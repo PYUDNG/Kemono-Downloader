@@ -128,6 +128,12 @@ export interface TaskRuntimeState {
 export type ResourceMeta = Record<string, string | number | null>;
 
 /**
+ * 文件在下载请求中的角色  
+ * 由站点适配器标注（它才知道“这是什么”），策略层据此应用用户偏好
+ */
+export type FileRole = 'attachment' | 'cover' | 'content';
+
+/**
  * 资源内的文件（叶子内容）  
  * - `download`: 需要网络请求下载的文件（附件、封面图等）
  * - `save`: 无需网络请求、直接保存内存/页面中提取数据的文件（文字内容、页面快照等）
@@ -142,12 +148,16 @@ export type FileSpec =
         url: string;
         size?: number;
         checksum?: string;
+        /** 文件角色（策略层应用用户偏好时使用） */
+        role?: FileRole;
     }
     | {
         kind: 'save';
         name: string;
         path: string;
         data: string | Blob | File | FileSystemFileHandle;
+        /** 文件角色（策略层应用用户偏好时使用） */
+        role?: FileRole;
     };
 
 /**

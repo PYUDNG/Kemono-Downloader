@@ -168,7 +168,7 @@ describe('kemono.expand', () => {
         expect(content.data).toBe('<pre><p>hi</p></pre>');
     });
 
-    it('noCoverFile=true时不包含封面图', async () => {
+    it('封面是否下载由策略层决定：展开仍返回封面候选', async () => {
         storage.set('noCoverFile', true);
         registerPostResponses();
 
@@ -177,8 +177,13 @@ describe('kemono.expand', () => {
         });
         await kemono.expand(resource);
 
-        expect(resource.files).toHaveLength(1);
-        expect(resource.files![0].path).toBe('/a/b.jpg');
+        // 适配器不再读取 noCoverFile：封面照样作为候选返回，由策略层按偏好过滤
+        expect(resource.files).toHaveLength(2);
+        expect(resource.files![1]).toMatchObject({
+            kind: 'download',
+            url: 'https://n1.kemono.cr/data/co/ver.png',
+            role: 'cover',
+        });
     });
 
     it('downloadOriginalImage=false时使用缩略图URL', async () => {
