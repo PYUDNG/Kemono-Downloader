@@ -1,5 +1,4 @@
 import { murmur2 } from 'murmurhash-js';
-import { globalStorage } from '@/storage.js';
 import { createPostsApi } from './kemono-family/api.js';
 import { createKemonoStylePages } from './kemono-family/pages.js';
 import { createPostsResolver, expandPostResource } from './kemono-family/post-resource.js';
@@ -9,10 +8,10 @@ import { registerSiteFilenameSetting } from './kemono-family/settings.js';
 import { createKemonoCreatorModule, createKemonoPostModule } from './kemono-family/flows/index.js';
 import type { SiteAssets, SiteCapabilities } from './kemono-family/types.js';
 import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
+import { readDownloadPreferences } from '@/modules/downloader/policy.js';
 import type { Resource } from '@/modules/downloader/types/model.js';
 import type { Site } from './types.js';
 
-const storage = globalStorage.withKeys('downloader');
 
 // #region 资产URL生成（站点相关）
 
@@ -76,7 +75,7 @@ export const assets: SiteAssets = {
         if (!isImageFile(file)) {
             return fullFileURL(file.path);
         }
-        if (preferences?.downloadOriginalImage ?? storage.get('downloadOriginalImage')) {
+        if ((preferences ?? readDownloadPreferences()).downloadOriginalImage) {
             const preview = data.previews?.find(p => p.path === file.path);
             // preview.server be like: 'https://n3.kemono.cr'
             const server = preview?.server ?? `https://n1.${ location.host }`;

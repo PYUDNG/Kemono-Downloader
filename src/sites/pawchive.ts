@@ -1,4 +1,3 @@
-import { globalStorage } from '@/storage.js';
 import { isErrorResponse } from '@/modules/api/main.js';
 import type { APIErrorResponse } from '@/modules/api/types/common.js';
 import type { PostApiResponse } from './kemono-family/api-types/post.js';
@@ -11,10 +10,10 @@ import { isHlsUrl, toThumbnailPath } from './kemono-family/file-path.js';
 import { createKemonoCreatorModule, createKemonoPostModule } from './kemono-family/flows/index.js';
 import type { SiteAssets, SiteCapabilities } from './kemono-family/types.js';
 import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
+import { readDownloadPreferences } from '@/modules/downloader/policy.js';
 import type { Resource } from '@/modules/downloader/types/model.js';
 import type { Site } from './types.js';
 
-const storage = globalStorage.withKeys('downloader');
 
 // #region API响应归一化（站点相关）
 
@@ -70,7 +69,7 @@ export const assets: SiteAssets = {
             // 非图片没有缩略图可用，只能走临时URL
             if (!isImage) return tempURL;
             if (!file.path) return tempURL;
-            return (preferences?.downloadOriginalImage ?? storage.get('downloadOriginalImage')) && tempURL ?
+            return (preferences ?? readDownloadPreferences()).downloadOriginalImage && tempURL ?
                 tempURL :
                 thumbnailURL(file.path);
         }
@@ -80,7 +79,7 @@ export const assets: SiteAssets = {
 
         // 常规文件：非图片始终走原文件URL；图片按「下载原图」开关
         const original = `https://file.${ location.host }/data${ file.path }`;
-        if (!isImage || (preferences?.downloadOriginalImage ?? storage.get('downloadOriginalImage'))) return original;
+        if (!isImage || (preferences ?? readDownloadPreferences()).downloadOriginalImage) return original;
         return thumbnailURL(file.path);
     },
 };

@@ -2,15 +2,13 @@ import { v4 as uuid } from 'uuid';
 import { Queue } from '@/utils/main.js';
 import { apiErrorStatus, isErrorResponse } from '@/modules/api/main.js';
 import { TransportError } from '@/utils/types/errors.js';
-import { globalStorage } from '@/storage.js';
 import { formatContentHTML, formatContentText } from '@/modules/downloader/utils/main.js';
+import { readDownloadPreferences } from '@/modules/downloader/policy.js';
 import type { FileItem, PostInfo } from './api-types/common.js';
 import type { PostApiResponse } from './api-types/post.js';
 import type { DownloadPreferences, FileSpec, Resource, ResourceMeta } from '@/modules/downloader/types/model.js';
 import type { DownloadRequest } from '../types.js';
 import type { KemonoFamilyDeps } from './types.js';
-
-const storage = globalStorage.withKeys('downloader');
 
 /**
  * Kemono系站点全局共享API访问队列（限制并发与频率）
@@ -183,7 +181,7 @@ export async function expandPostResource(
 
     // 文字内容（插入到最前面；内容未完整导入的帖子同样提供完整文字，可保存）
     // 注意：是否保留由策略层按用户偏好 + 引擎能力决定（content 角色）
-    const textContent = preferences?.textContent ?? storage.get('textContent');
+    const textContent = (preferences ?? readDownloadPreferences()).textContent;
     if (textContent !== 'none') {
         const sourceHTML = data.post.content;
         const content = textContent === 'txt' ?
