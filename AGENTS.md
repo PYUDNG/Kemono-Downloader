@@ -79,6 +79,8 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 | `queue.enqueue(fn, signal)` 被 abort 时 | 以**字符串** `'aborted'` reject，不是 Error；依赖 `interrupt` 标记在错误分类前拦截 |
 | 展开函数（`ExpandFn`） | 必须把 `signal` 透传给底层请求（`apiRequest` → `requestJsonWithStatus`），否则“取消重试”打不断展开 |
 | 在适配器里急切构造所有版本 | `formatContentText` 会往 `document.body` 插 div 读 `innerText`；`variant.create()` 只在被选中时调用，不要提前遍历 `variants` 去取数据 |
+| 引擎改绑不要作废资源 | 容器改绑（`BaseResourceTask.rebind`）只换执行层：`engine`/`capabilities`/叶子工厂 + 按新能力重建本层文件任务。**不要**把 `phase` 打回 `init` 或用新 `fileTaskFactory` 重建整棵树——那会触发重新展开（每个子资源一次 API 请求），也会丢掉已展开的资源 |
+| 给任务加 UI 可见的可变字段 | 任务实例是 `markRaw` 的，普通字段改了 Vue 不会更新；要参与渲染的状态放进 `state`（如 `state.engine`），不要放在实例字段上 |
 | 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
 | 直接改 `README.md` / `readme/` | 这些是 `README.src.md` 的生成物，改源文件后跑 `npm run readme` |
 

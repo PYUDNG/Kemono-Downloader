@@ -128,7 +128,7 @@ resolveFiles(candidates, capabilities, preferences?)
 ## 5. 混合列表与 UI
 
 - `TaskStore.tasks` 天然容纳不同引擎的任务，GUI 只按状态分桶，不改结构；
-- 任务行在标题旁显示下载器徽标（`fsa` / `browser` / `aria2` 的本地化名称），副任务沿用父任务引擎，不重复显示；
+- 任务行在标题旁显示下载器徽标（`fsa` / `browser` / `aria2` 的本地化名称）：**根任务恒显示**；子任务只在“引擎已经不属于本树”（被单独改绑过的文件）时显示，避免正常子树里每行重复标注同一个下载器；
 - 设置页的下载器选项注明「仅影响新任务」；切换时若存在进行中的任务，提示“当前任务会继续用原下载器完成”。
 
 ## 6. 并发与队列
@@ -156,12 +156,23 @@ resolveFiles(candidates, capabilities, preferences?)
 | 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」）；偏好由框架注入 `ExpandFn`/`SiteAssets.fullFile` | ✅ `3b4e796` |
 | 6 | 「用当前下载器重新下载」：`FileTask.rebind` + 菜单动作 + 确认框；`engine.ts` 暴露当前引擎与传输器 | ✅ `9b6612b` |
 | 7 | 候选 variants 模型：`FileCandidate { role, kind, variants }`，`textContent` 的格式与 `downloadOriginalImage` 的 URL 版本都由策略层选择；适配器不再接收偏好（`ExpandFn`/`SiteAssets` 去掉 `preferences`，`fullFile` → `fullFileVariants`） | ✅ `9829523` |
+| 8 | 容器级改绑：`BaseResourceTask.rebind` 换引擎并重建本层文件任务（复用已展开资源，不重新请求 API）；`rebindTask` 统一入口；徽标对“已脱离本树的子任务”显示；`task.engine` 移入响应式 state | ✅ `58e403c` |
 
 ### 尚未实现
 
 - 混合列表目前是“数据层支持 + 徽标区分”，尚无按下载器筛选/分组等 UI 增强。
-- 改绑目前只支持**文件任务**（叶子）；容器级改绑需要连同 `fileTaskFactory` 一起替换，留作后续。
 - 版本模型只覆盖“同一文件的格式/URL 变体”；跨站点的默认值（如某站默认不提供原图）仍由 `SiteAssets` 的返回值表达，没有站点级偏好覆盖。
+
+### 改绑的语义（阶段 6 / 8）
+
+「用当前下载器重新下载」分两级，行为一致：**中断旧引擎 → 换执行层 → 从头下载**，旧文件不删除。
+
+| 对象 | 做了什么 | 展开是否重来 |
+| --- | --- | --- |
+| 文件任务 | `FileTask.rebind` 换传输器 + `restart(false)` | — |
+| 资源任务 | `abort(false)` → `applyTransportRecursively`（换 `engine`/`capabilities`/叶子工厂，递归子资源）→ 按新能力重建本层文件任务 → `reset()` → `run()` | **不重来**：资源仍在内存里；只有展开失败过的子资源会自己重展（与「重新下载」同一规则） |
+
+因为能力参与“要哪些文件”，改绑会重算文件列表，所以 `{P}` 编号与文件数量可能变化（切到支持 `save` 的引擎会多出 `content.txt`），这一点写进了确认框文案。
 
 ## 9. 风险与回滚
 

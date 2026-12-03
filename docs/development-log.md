@@ -22,6 +22,35 @@
 | 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」+ 悬停文件名）；`DropReason`/`DroppedFile` 记录到 `TaskRuntimeState`；偏好改为框架注入 `ExpandFn` 与 `SiteAssets.fullFile`；适配器不再直接读 storage（`3dd192b`） | `3b4e796` |
 | 6 | 「用当前下载器重新下载」：`engine.ts` 暴露 `currentEngine`/`getTransport`，`FileTask.rebind` 支持改绑引擎，任务菜单 + 确认框 | `9b6612b` |
 | 7 | 候选 variants 模型：`FileCandidate { role, kind, variants }`；`textContent` 的 txt/html 与 `downloadOriginalImage` 的缩略图/原图都由策略层选择；`fullFile` → `fullFileVariants`，`ExpandFn`/`SiteAssets` 去掉 `preferences` | `9829523` |
+| 8 | 容器级改绑：`BaseResourceTask.rebind` 换引擎并重建本层文件任务（复用已展开资源、不重新请求 API）；`rebindTask` 统一入口；子任务徽标；`task.engine` 移入响应式 state | `58e403c` |
+
+### 容器级改绑（阶段 8）
+
+**问题**：「用当前下载器重新下载」只对文件叶子生效。一个 aria2 创建的帖子任务，用户切到 fsa 后只能逐个文件改绑；如果当初被能力过滤掉了 `content.txt`，那些文件连叶子都没有，改绑也无从下手。
+
+**关键观察**：阶段 7 之后，候选（`resource.files`）只依赖站点数据，**引擎能力只在 `resolveFiles` 这一步参与**。因此换引擎不需要重新请求 API——同一个 `Resource` 用新能力重跑一次 `resolveFiles` 就能得到新引擎下的文件列表。
+
+**做法**：只换执行层，不动资源层。
+
+```ts
+// BaseResourceTask.rebind(transport)
+interrupt()                                  // 打断在途展开/传输
+await abort(false)                           // 用旧传输器级联清理，不删文件
+await init.catch(...)                        // 等仍在进行的展开收尾，避免交错
+applyTransportRecursively(transport)         // engine/capabilities/叶子工厂，递归子资源
+  └─ rebuildFileTasks()                      // 本层按新能力重跑 resolveFiles（编号随之变化）
+reset()                                      // ready → 只重置子任务，不重新展开
+await run()
+```
+
+- **展开为什么不重来**：资源数据还在内存里，`reset()` 对 `phase='ready'` 只重置子任务；只有“展开失败过”或“正在展开”的子资源会被打回 `init` 自行重展——和普通「重新下载」完全同一条规则，没有新增判断；
+- 子资源任务对象原地保留（不重建整棵树），只有文件任务重建；
+- `createFileTaskFactory(transport)` 抽出来给三个 provider 与改绑共用，避免“工厂指向旧引擎”；
+- 决策：**已下载的文件也全部重下**（与文件级改绑语义一致），旧引擎目的地的文件不删除。
+
+**顺带修掉的坑**：`task.engine` 原本是 `markRaw` 实例上的普通字段，Vue 不会追踪——改绑后徽标和菜单项不会更新。现在 `engine` 放进响应式 `state`（`BaseTask` 用 getter/setter 保持 `task.engine` 的读写写法不变），徽标与「用当前下载器重新下载」菜单项能立即反映。
+
+**徽标规则**：根任务恒显示；子任务只在 `engine !== parent.engine`（即被单独改绑过）时显示，避免正常子树每行重复标注；徽标带悬停说明「此任务使用的下载器」。
 
 ### 候选 variants 模型（阶段 7）
 
@@ -76,12 +105,14 @@ interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: 
 
 ### 验证
 
-- `npm test`：20 个文件 / 156 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`，以及 `tests/helpers/candidates.ts`）；
+- `npm test`：22 个文件 / 166 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`、`task-rebind.test.ts`、`gui/utils.test.ts`，以及 `tests/helpers/candidates.ts`）；
 - `npm run typecheck`、`eslint`、`npm run build` 通过；
 - 实机（aria2）：合成请求 `content + attachment + cover` → 子任务为 `1_a.jpg`、`2_cover.png`，文字内容被能力过滤；测试任务已清理。
 - 脚本已写入 Violentmonkey（id 327）并在页面确认加载（5 个 Shadow 宿主）。
 - 阶段 7 实机复核（post `9998726`）：页面加载 5 个 Shadow 宿主、无新增报错；点「下载」后任务树正常创建（`resolveFiles` + 版本构造 + 传输器派发均未抛错）。本机 aria2 守护进程未运行，因此下载本身失败（任务行显示错误、页脚「失败任务 1 个 · 失败文件 1 个」），**未**观察到最终文件名与下载 URL；这两点由单测（站点候选/版本、策略选择、适配器+策略层联动）覆盖。
 - 跳过提示修正实机复核（同一 post，aria2）：任务行变为 `「湿気」原寸サイズ · Aria2 RPC · 下载中 共 1 项，已下载 0 项`，**不再出现**「已跳过 1 项（当前下载器不支持）」（文字内容被 `preference` 丢弃）；随后取消并刷新页面清理任务。
+- 阶段 8 实机复核（同一 post，aria2）：页面加载正常、任务行徽标带新悬停说明「此任务使用的下载器」；「更多」菜单为 `重新下载 / 移除下载任务`——**没有**「用当前下载器重新下载」，因为该任务引擎（aria2）与当前默认引擎一致，符合 `canRebind` 的判定。
+- 阶段 8 的**跨引擎**实机验证未完成：设置面板只能从用户脚本管理器的菜单命令（`kd-settings`）打开，Playwright 无法点击浏览器扩展 UI，因此在页面内无法切换默认引擎制造“引擎不一致”。容器改绑（不重新展开、能力重算、递归子资源）与文件级改绑由单测覆盖，徽标/菜单判定由 `gui/utils.test.ts` 覆盖。**需要用户手动复核一次**：切到另一个下载器 → 任务行「更多」→「用当前下载器重新下载」→ 确认整棵子树重下、徽标变为新引擎。
 - `FileTask.rebind` 由单测覆盖（切换 engine 与 transport 后下一次运行走新传输器）；菜单点击交互未做实机点击验证。
 
 ---
