@@ -5,6 +5,31 @@
 
 ---
 
+## 2026-12-03：任务与 provider 解耦（进行中）
+
+方案见 [`design/provider-decoupling.md`](./design/provider-decoupling.md)。目标：任务不再与 provider 实例强绑定，一份列表可混合不同下载器，切换只影响新任务。
+
+### 已完成
+
+| 阶段 | 内容 | 提交 |
+| --- | --- | --- |
+| 0 | 抽出 `TaskStore`：任务列表、`removeTask`/`retryTask`/`retryFailed`/`activeBulkRetry` 归其所有；provider 改为委托，可注入共享 store | `d70e87c` |
+| 2a | `task.provider` → `task.engine`（任务树创建时钉住，切换设置不影响已有任务）；任务行显示下载器徽标（子任务沿用父任务引擎，不重复显示） | `32b50cb` |
+
+### 顺序调整说明
+
+设计文档里 Transport 抽象排在 engine 标识之前。实际先做 engine 重命名与徽标，原因：
+
+- 纯机械替换（字段改名 + 徽标），不改变执行路径，风险最低；
+- Transport 抽象会直接使用 `task.engine`，先把标识落地可以减少一次返工；
+- 徽标是用户可见收益，尽早可用。
+
+### 下一步
+
+阶段 1：抽出 `Transport` 接口，把三个 provider 的 `doRun`/`doAbort`/`doInterrupt` 迁入，`FileTask` 具体化，运行时句柄进 `AttemptContext`。
+
+---
+
 ## 2026-11-30 ~ 2026-12-02：下载器状态机 / 重试体系重构 + GUI 修复
 
 **基线**：`12a3656`（1.11.5）。本轮改动全部在未提交的工作区中，未升版本号。
