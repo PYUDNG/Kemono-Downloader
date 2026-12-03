@@ -68,6 +68,7 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 
 7. **文件选择只有策略层说了算**
    站点适配器只产出候选 `FileCandidate { role, kind, variants }`（“有什么、有哪些版本”），由 `policy.resolveFiles` 决定：要不要（偏好）→ 能不能（引擎能力）→ 要哪个版本（`txt`/`html`、`thumbnail`/`original`）。适配器**不读偏好**，`ExpandFn` 也没有 `preferences` 参数；不要在任何站点代码里按偏好裁剪产出（例如“用户不要封面就不产生封面候选”），否则策略层会被绕过。`FileVariant.create()` 是惰性的，只有被选中的版本会构造。
+   引擎做不到的偏好按“不要”处理（`effectivePreferences`）：设置页已把该选项禁用并显示为“不下载”，所以这类丢弃记 `preference`、不弹「已跳过」；任务行的「已跳过 N 项（当前下载器不支持）」只留给偏好解释不了的能力缺口。
 
 ## 常见陷阱
 

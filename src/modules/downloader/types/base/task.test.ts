@@ -140,9 +140,9 @@ describe('BaseResourceTask', () => {
 
         expect(task.subTasks).toHaveLength(1);
         expect((task.subTasks[0] as BaseFileTask).target.path).toBe('1_a.jpg');
-        // 被能力丢弃的候选记录在任务状态里，供 UI 提示
+        // 引擎不支持时该设置项在设置页已被禁用并显示为“不下载”，因此按“用户没要”记录（不产生跳过提示）
         expect(task.state.dropped).toEqual([
-            { name: 'content.txt', role: 'content', reason: 'engine-capability' },
+            { name: 'content.txt', role: 'content', reason: 'preference' },
         ]);
     });
 

@@ -105,7 +105,7 @@ resolveFiles(candidates, capabilities, preferences?)
     }
 ```
 
-- 先判偏好（要不要）：`role='content'` 依赖 `textContent !== 'none'`，`role='cover'` 依赖 `!noCoverFile`；
+- 先判偏好（要不要）：`role='content'` 依赖 `textContent !== 'none'`，`role='cover'` 依赖 `!noCoverFile`。**引擎做不到的偏好按“不要”处理**（`effectivePreferences`：`save` 能力缺失时 `textContent` 视为 `none`）——设置页在这种情况下已把该项禁用并显示为“不下载”，用户的有效预期就是没有这个文件，因此记成 `preference` 而不是 `engine-capability`；
 - 再判能力（能不能）：`candidate.kind` 必须在引擎能力内（各版本通道一致，因此无需先构造版本即可判定）；
 - 最后选版本（哪个）：`textContent` 选 `txt`/`html`，`downloadOriginalImage` 选 `thumbnail`/`original`；偏好版本缺失时按 `default → thumbnail → original → txt → html` 退让（“要原图但没有原图”退到缩略图，视频这类只有 `default` 的候选总能命中）；
 - 顺序不变，`{P}` 编号基于 `selected` 计算，因此不会出现“被过滤项仍占号”；

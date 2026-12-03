@@ -119,15 +119,24 @@ describe('策略层 resolveFiles', () => {
         expect(dropped).toEqual([{ name: 'cover.png', role: 'cover', reason: 'preference' }]);
     });
 
-    it('引擎缺少 save 能力时丢弃文字内容（原因 engine-capability）', () => {
+    it('引擎不支持 save 时，文字内容按“用户没要”丢弃（不产生能力提示）', () => {
+        // 设置页会把「同时下载帖子的文字内容」禁用并显示为“不下载”，用户的有效预期就是没有这个文件，
+        // 所以不该在任务行上报“已跳过（当前下载器不支持）”
         const { selected, dropped } = resolveFiles(
             [contentCandidate, imageCandidate],
             ['download'],
-            prefs({ downloadOriginalImage: true }),
+            prefs({ textContent: 'txt', downloadOriginalImage: true }),
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
-        expect(dropped).toEqual([{ name: 'content.txt', role: 'content', reason: 'engine-capability' }]);
+        expect(dropped).toEqual([{ name: 'content.txt', role: 'content', reason: 'preference' }]);
+    });
+
+    it('偏好解释不了的能力缺口仍报 engine-capability', () => {
+        // 没有 role 的 save 候选：不是任何设置项的产物，引擎不支持就该提示
+        const plainSave = singleCandidate({ kind: 'save', name: 'note.txt', path: '/note.txt', data: 'x' });
+        const { dropped } = resolveFiles([plainSave], ['download'], prefs());
+        expect(dropped).toEqual([{ name: 'note.txt', role: undefined, reason: 'engine-capability' }]);
     });
 
     it('偏好与能力同时不满足时，按偏好先判定（原因 preference）', () => {

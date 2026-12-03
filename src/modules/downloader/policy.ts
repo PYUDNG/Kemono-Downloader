@@ -1,4 +1,5 @@
 import { globalStorage } from '@/storage.js';
+import { featureSupported } from './types/base/capabilities.js';
 import type {
     DownloadPreferences,
     DroppedFile,
@@ -70,6 +71,21 @@ function selectVariant(candidate: FileCandidate, preferences: DownloadPreference
 }
 
 /**
+ * 有效偏好：引擎做不到的偏好按“不要”处理  
+ * 设置页在这种情况下会禁用该项、并把选择框显示成“不下载”，用户看到的就是“不会有这个文件”；
+ * 因此这里把它当作用户没要（`preference`），而不是报成能力问题——否则每篇帖子都会多一行“已跳过”
+ * @param preferences 用户存储的偏好
+ * @param capabilities 该任务所用引擎的能力
+ */
+function effectivePreferences(
+    preferences: DownloadPreferences,
+    capabilities: readonly EngineCapability[],
+): DownloadPreferences {
+    if (featureSupported(capabilities, 'textContent')) return preferences;
+    return { ...preferences, textContent: 'none' };
+}
+
+/**
  * 策略层：把候选列表收敛为最终要下载的文件  
  * - 先看用户偏好（要不要），再看引擎能力（能不能），最后选版本（哪个）；
  * - 顺序保持不变，文件任务的 `{P}` 编号基于最终列表；
@@ -82,6 +98,7 @@ export function resolveFiles(
 ): { selected: FileSpec[]; dropped: DroppedFile[] } {
     const selected: FileSpec[] = [];
     const dropped: DroppedFile[] = [];
+    const prefs = effectivePreferences(preferences, capabilities);
 
     for (const candidate of candidates) {
         const drop = (reason: DroppedFile['reason']) => dropped.push({
@@ -91,12 +108,12 @@ export function resolveFiles(
             reason,
         });
 
-        // 1. 用户偏好：要不要
-        if (candidate.role === 'content' && preferences.textContent === 'none') {
+        // 1. 用户偏好：要不要（引擎做不到的项已在 effectivePreferences 里归为“不要”）
+        if (candidate.role === 'content' && prefs.textContent === 'none') {
             drop('preference');
             continue;
         }
-        if (candidate.role === 'cover' && preferences.noCoverFile) {
+        if (candidate.role === 'cover' && prefs.noCoverFile) {
             drop('preference');
             continue;
         }
@@ -108,7 +125,7 @@ export function resolveFiles(
         }
 
         // 3. 选版本：文字内容的格式、图片的原图/缩略图（只构造被选中的那个）
-        const variant = selectVariant(candidate, preferences);
+        const variant = selectVariant(candidate, prefs);
         if (!variant) {
             drop('variant-unavailable');
             continue;

@@ -50,6 +50,10 @@ interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: 
 
 **取舍**：站点测试从“断言最终 URL”改为“断言候选与版本”，选择逻辑由 `policy.test.ts` 覆盖，另加一个适配器+策略层联动用例（`pawchive.test.ts`）防止两层脱节。
 
+**后续修正（跳过提示的语义）**：阶段 7 落地后，aria2 用户每篇帖子的任务行都会多一行「已跳过 1 项（当前下载器不支持）」——因为文字内容候选存在、而 aria2 无 `save`。但设置页在这种情况下已经把「同时下载帖子的文字内容」禁用、并把选择框显示成「不下载文字内容」，用户的有效预期就是“不会有这个文件”，再逐行提示等于噪声。
+
+改法：`resolveFiles` 先用 `effectivePreferences()` 把**引擎做不到的偏好**归为“不要”（`featureSupported(capabilities, 'textContent')` 为假时视作 `textContent='none'`，复用 `FEATURE_CAPABILITY` 的单一映射），因此这类丢弃记成 `preference` 而不是 `engine-capability`，不再触发提示。`engine-capability` 仍保留给“偏好解释不了的能力缺口”（如某引擎不支持 `download`），提示机制不删。这样 `DropReason` 的语义也更实在：`preference` = “用户的有效预期里本来就没有这个文件”。
+
 ### 能力模型（新增决策）
 
 - **能力（primitive）**：`download`（URL→文件）、`save`（内存→文件）、`delete`、`pause`、`concurrency`，由传输器声明；
@@ -72,11 +76,12 @@ interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: 
 
 ### 验证
 
-- `npm test`：20 个文件 / 155 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`，以及 `tests/helpers/candidates.ts`）；
+- `npm test`：20 个文件 / 156 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`，以及 `tests/helpers/candidates.ts`）；
 - `npm run typecheck`、`eslint`、`npm run build` 通过；
 - 实机（aria2）：合成请求 `content + attachment + cover` → 子任务为 `1_a.jpg`、`2_cover.png`，文字内容被能力过滤；测试任务已清理。
 - 脚本已写入 Violentmonkey（id 327）并在页面确认加载（5 个 Shadow 宿主）。
 - 阶段 7 实机复核（post `9998726`）：页面加载 5 个 Shadow 宿主、无新增报错；点「下载」后任务树正常创建（`resolveFiles` + 版本构造 + 传输器派发均未抛错）。本机 aria2 守护进程未运行，因此下载本身失败（任务行显示错误、页脚「失败任务 1 个 · 失败文件 1 个」），**未**观察到最终文件名与下载 URL；这两点由单测（站点候选/版本、策略选择、适配器+策略层联动）覆盖。
+- 跳过提示修正实机复核（同一 post，aria2）：任务行变为 `「湿気」原寸サイズ · Aria2 RPC · 下载中 共 1 项，已下载 0 项`，**不再出现**「已跳过 1 项（当前下载器不支持）」（文字内容被 `preference` 丢弃）；随后取消并刷新页面清理任务。
 - `FileTask.rebind` 由单测覆盖（切换 engine 与 transport 后下一次运行走新传输器）；菜单点击交互未做实机点击验证。
 
 ---

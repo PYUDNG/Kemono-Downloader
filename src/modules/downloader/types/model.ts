@@ -125,9 +125,13 @@ export interface TaskRuntimeState {
 
 /** 候选被丢弃的原因 */
 export type DropReason =
-    /** 用户偏好不要（`textContent='none'`、`noCoverFile=true`） */
+    /**
+     * 用户没要  
+     * 也包括“引擎不支持该项功能”的情况：此时设置页已把该选项禁用并显示为“不下载”，
+     * 用户看到的就是“不会有这个文件”，因此不当作能力问题上报
+     */
     | 'preference'
-    /** 引擎不支持该写入通道（如 aria2 无 `save`） */
+    /** 引擎不支持该写入通道，且没有偏好解释得了（如某引擎不支持 `download`） */
     | 'engine-capability'
     /** 候选没有可下载版本（适配器给出了候选但一个版本都不可用） */
     | 'variant-unavailable';
