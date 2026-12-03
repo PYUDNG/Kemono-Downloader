@@ -5,7 +5,6 @@ import type { PostApiResponse } from './api-types/post.js';
 import type { PostsApiResponse } from './api-types/posts.js';
 import type { ProfileApiResponse } from './api-types/profile.js';
 import type { DownloadRequest } from '../types.js';
-import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
 
 /**
  * 页面挂载配置：下载按钮如何注入到宿主页面DOM
@@ -94,7 +93,15 @@ export interface SiteApi {
 }
 
 /**
- * Kemono系资产URL生成（站点相关）
+ * 一个文件的可用版本URL  
+ * 键为版本标识；`null`或缺失表示该版本当前不可用  
+ * 只有 URL 语义的版本（文字内容的 txt/html 不是URL，不在此列）
+ */
+export type FileVariantUrls = Partial<Record<'default' | 'thumbnail' | 'original', string | null>>;
+
+/**
+ * Kemono系资产URL生成（站点相关）  
+ * 只负责“URL怎么拼”，不参与“选哪个版本”（那是策略层的事）
  */
 export interface SiteAssets {
     /**
@@ -102,14 +109,15 @@ export interface SiteAssets {
      */
     thumbnail(path: string): string;
     /**
-     * 全量文件URL
+     * 全量文件的可用版本  
+     * 图片同时给出`thumbnail`与`original`（策略层按「下载原图」开关选择）；
+     * 视频、压缩包等其他类型只有`default`（无所谓原图/缩略图）
      * @param file 文件信息（API数据）；延迟导入的附件可能没有`path`
      * @param data 帖子API数据（可能包含previews信息）
-     * 仅图片附件受「下载原图」开关影响（关闭时走`img.`缩略图）；视频、压缩包等其他类型始终返回原文件URL
-     * `preview_only`文件原始未导入：旧格式下仅`img.`缩略图可访问；新API提供`temp_url`时可获取原始文件
-     * @returns 下载URL；当前无法下载（如附件尚未落盘且无临时URL）时返回`null`，调用方应跳过该文件
+     * `preview_only`文件原始未导入：旧格式下仅缩略图可访问；新API提供`temp_url`时`original`为原始文件
+     * @returns 各版本URL；返回空对象表示当前完全无法下载（调用方应跳过该文件）
      */
-    fullFile(file: Partial<FileItem>, data: PostApiResponse, preferences?: DownloadPreferences): string | null;
+    fullFileVariants(file: Partial<FileItem>, data: PostApiResponse): FileVariantUrls;
     /**
      * Discord等特殊资源的文件URL（无previews信息时）
      */

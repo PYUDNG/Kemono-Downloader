@@ -13,6 +13,7 @@ vi.mock('@/styling.js', () => ({
 import { effect, nextTick } from 'vue';
 import { globalStorage } from '@/storage.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
+import { singleCandidate } from '../../policy.js';
 import { firstError } from './state.js';
 import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
 
@@ -50,9 +51,9 @@ function makeTask(options: {
     const expand = options.expand ?? (async (resource: Resource) => {
         resource.name = 'Test Resource';
         resource.meta = {};
-        resource.files = options.files ?? [{
-            kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg',
-        }];
+        resource.files = options.files ?? [
+            singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+        ];
         resource.children = options.children;
     });
     const resource: Resource = { id: 'root', type: 'post', name: null, meta: {}, source: {} };
@@ -74,8 +75,8 @@ describe('task state regression', () => {
     it('重试仍失败时父任务保持 error，不能被标成 complete', async () => {
         const task = makeTask({
             files: [
-                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
-                { kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' },
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+                singleCandidate({ kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' }),
             ],
             fileTaskFactory: (parent, target) =>
                 target.path.includes('a.jpg') ? new OkFileTask(parent, target) : new FailFileTask(parent, target),
@@ -104,9 +105,9 @@ describe('task state regression', () => {
                 if (childAttempts === 1) throw new Error('api down once');
                 resource.name = 'child';
                 resource.meta = {};
-                resource.files = [{
-                    kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg',
-                }];
+                resource.files = [
+                    singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+                ];
             }
         };
         const task = makeTask({ expand });
@@ -183,9 +184,9 @@ describe('task state regression', () => {
             await new Promise<void>(resolve => { releaseChild = resolve; });
             resource.name = 'child';
             resource.meta = {};
-            resource.files = [{
-                kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg',
-            }];
+            resource.files = [
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+            ];
         };
 
         const task = makeTask({ expand });

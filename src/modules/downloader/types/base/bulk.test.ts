@@ -18,6 +18,7 @@ import type { BulkRetryHandle } from './provider.js';
 import { TaskStore } from './task-store.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
 import { defaultRetryPolicy } from './retry.js';
+import { singleCandidate } from '../../policy.js';
 import type { DownloadTarget, ExpandFn } from '../model.js';
 import type { ProviderType } from './provider.js';
 
@@ -98,7 +99,7 @@ function makeTask(fileTaskFactory: (parent: BaseResourceTask, target: DownloadTa
     const expand: ExpandFn = async resource => {
         resource.name = 'root';
         resource.meta = {};
-        resource.files = [{ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }];
+        resource.files = [singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' })];
     };
     return new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
         engine: 'fake',
@@ -245,8 +246,8 @@ describe('bulk retry', () => {
             resource.name = 'root';
             resource.meta = {};
             resource.files = [
-                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
-                { kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' },
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+                singleCandidate({ kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' }),
             ];
         };
         let failLeaf: FailFileTask | null = null;
@@ -296,8 +297,8 @@ describe('bulk retry', () => {
             resource.name = 'root';
             resource.meta = {};
             resource.files = [
-                { kind: 'download', name: 'ok.jpg', path: '/ok.jpg', url: 'https://x/ok.jpg' },
-                { kind: 'download', name: 'bad.jpg', path: '/bad.jpg', url: 'https://x/bad.jpg' },
+                singleCandidate({ kind: 'download', name: 'ok.jpg', path: '/ok.jpg', url: 'https://x/ok.jpg' }),
+                singleCandidate({ kind: 'download', name: 'bad.jpg', path: '/bad.jpg', url: 'https://x/bad.jpg' }),
             ];
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {

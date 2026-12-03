@@ -649,9 +649,8 @@ export class BaseResourceTask extends BaseTask {
 
         try {
             // 展开资源（填充 name/meta/files/children）
-            // 偏好由框架读取后注入，适配器不再直接读全局设置
-            const preferences = readDownloadPreferences();
-            await this.options.expand(this.resource, controller.signal, preferences);
+            // 适配器只产出候选（有什么、有哪些版本），不看用户偏好
+            await this.options.expand(this.resource, controller.signal);
 
             // 取消/移除期间不再构建子树
             if (this.state.disposed || this.aborted) {
@@ -663,7 +662,8 @@ export class BaseResourceTask extends BaseTask {
             this.name = this.resource.name ?? null;
 
             // 构建文件子任务
-            // 策略层统一收敛：先按用户偏好（要不要），再按引擎能力（能不能）
+            // 策略层统一收敛：先按用户偏好（要不要），再按引擎能力（能不能），最后选版本（哪个）
+            const preferences = readDownloadPreferences();
             const { selected, dropped } = resolveFiles(this.resource.files ?? [], this.options.capabilities, preferences);
             this.state.dropped = dropped;
             const metaChain = this.metaChain();

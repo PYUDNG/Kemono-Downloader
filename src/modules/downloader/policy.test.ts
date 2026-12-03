@@ -14,8 +14,8 @@ vi.mock('@/styling.js', () => ({
 
 // #endregion
 
-import { resolveFiles, type DownloadPreferences } from './policy.js';
-import type { FileSpec } from './types/model.js';
+import { resolveFiles, singleCandidate, type DownloadPreferences } from './policy.js';
+import type { FileCandidate, FileSpec, FileVariant } from './types/model.js';
 
 const prefs = (overrides: Partial<DownloadPreferences> = {}): DownloadPreferences => ({
     textContent: 'txt',
@@ -24,21 +24,74 @@ const prefs = (overrides: Partial<DownloadPreferences> = {}): DownloadPreference
     ...overrides,
 });
 
-const content: FileSpec = {
-    kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello', role: 'content',
+/** 测试用：文字内容候选（txt/html 两种格式） */
+const contentCandidate: FileCandidate = {
+    role: 'content',
+    kind: 'save',
+    variants: [
+        {
+            id: 'txt',
+            name: 'content.txt',
+            create: () => ({ kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'txt-data' }),
+        },
+        {
+            id: 'html',
+            name: 'content.html',
+            create: () => ({ kind: 'save', name: 'content.html', path: '__internal_content__', data: 'html-data' }),
+        },
+    ],
 };
-const attachment: FileSpec = {
-    kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg', role: 'attachment',
+
+/** 测试用：图片候选（缩略图/原图两个版本） */
+const imageCandidate: FileCandidate = {
+    role: 'attachment',
+    kind: 'download',
+    variants: [
+        {
+            id: 'thumbnail',
+            name: 'a.jpg',
+            create: () => ({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://img/a-thumb.jpg' }),
+        },
+        {
+            id: 'original',
+            name: 'a.jpg',
+            create: () => ({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://file/a.jpg' }),
+        },
+    ],
 };
-const cover: FileSpec = {
-    kind: 'download', name: 'cover.png', path: '/cover.png', url: 'https://x/cover.png', role: 'cover',
+
+/** 测试用：只有一个版本的文件（视频/压缩包等） */
+const videoCandidate = singleCandidate(
+    { kind: 'download', name: 'v.mp4', path: '/v.mp4', url: 'https://file/v.mp4' },
+    'attachment',
+);
+
+const coverCandidate: FileCandidate = {
+    role: 'cover',
+    kind: 'download',
+    variants: [{
+        id: 'thumbnail',
+        name: 'cover.png',
+        create: () => ({ kind: 'download', name: 'cover.png', path: '/cover.png', url: 'https://img/cover.png' }),
+    }, {
+        id: 'original',
+        name: 'cover.png',
+        create: () => ({ kind: 'download', name: 'cover.png', path: '/cover.png', url: 'https://file/cover.png' }),
+    }],
 };
 
 const fullCapabilities = ['download', 'save'] as const;
 
+/** 取最终选中文件的名称/URL（便于断言） */
+const describeFile = (file: FileSpec) => file.kind === 'download' ? file.url : file.name;
+
 describe('策略层 resolveFiles', () => {
     it('偏好与能力都满足时保留全部候选，且顺序不变', () => {
-        const { selected, dropped } = resolveFiles([content, attachment, cover], fullCapabilities, prefs());
+        const { selected, dropped } = resolveFiles(
+            [contentCandidate, imageCandidate, coverCandidate],
+            fullCapabilities,
+            prefs({ downloadOriginalImage: true }),
+        );
 
         expect(dropped).toHaveLength(0);
         expect(selected.map(file => file.name)).toEqual(['content.txt', 'a.jpg', 'cover.png']);
@@ -46,9 +99,9 @@ describe('策略层 resolveFiles', () => {
 
     it('用户偏好 textContent=none 时丢弃文字内容（原因 preference）', () => {
         const { selected, dropped } = resolveFiles(
-            [content, attachment],
+            [contentCandidate, imageCandidate],
             fullCapabilities,
-            prefs({ textContent: 'none' }),
+            prefs({ textContent: 'none', downloadOriginalImage: true }),
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
@@ -57,9 +110,9 @@ describe('策略层 resolveFiles', () => {
 
     it('用户偏好 noCoverFile=true 时丢弃封面（原因 preference）', () => {
         const { selected, dropped } = resolveFiles(
-            [attachment, cover],
+            [imageCandidate, coverCandidate],
             fullCapabilities,
-            prefs({ noCoverFile: true }),
+            prefs({ noCoverFile: true, downloadOriginalImage: true }),
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
@@ -68,9 +121,9 @@ describe('策略层 resolveFiles', () => {
 
     it('引擎缺少 save 能力时丢弃文字内容（原因 engine-capability）', () => {
         const { selected, dropped } = resolveFiles(
-            [content, attachment],
+            [contentCandidate, imageCandidate],
             ['download'],
-            prefs(),
+            prefs({ downloadOriginalImage: true }),
         );
 
         expect(selected.map(file => file.name)).toEqual(['a.jpg']);
@@ -78,15 +131,104 @@ describe('策略层 resolveFiles', () => {
     });
 
     it('偏好与能力同时不满足时，按偏好先判定（原因 preference）', () => {
-        const { dropped } = resolveFiles([content], [], prefs({ textContent: 'none' }));
+        const { dropped } = resolveFiles([contentCandidate], [], prefs({ textContent: 'none' }));
         expect(dropped).toEqual([{ name: 'content.txt', role: 'content', reason: 'preference' }]);
     });
 
     it('没有角色的候选只受能力约束', () => {
-        const plain: FileSpec = {
-            kind: 'download', name: 'plain.jpg', path: '/plain.jpg', url: 'https://x/plain.jpg',
-        };
+        const plain = singleCandidate(
+            { kind: 'download', name: 'plain.jpg', path: '/plain.jpg', url: 'https://x/plain.jpg' },
+        );
         const { selected } = resolveFiles([plain], ['download'], prefs({ noCoverFile: true, textContent: 'none' }));
-        expect(selected).toEqual([plain]);
+        expect(selected).toHaveLength(1);
+        expect(describeFile(selected[0])).toBe('https://x/plain.jpg');
+    });
+});
+
+describe('策略层版本选择', () => {
+    it('textContent 决定文字内容的格式', () => {
+        const txt = resolveFiles([contentCandidate], fullCapabilities, prefs({ textContent: 'txt' }));
+        expect(txt.selected).toHaveLength(1);
+        expect(txt.selected[0]).toMatchObject({ kind: 'save', name: 'content.txt', data: 'txt-data' });
+
+        const html = resolveFiles([contentCandidate], fullCapabilities, prefs({ textContent: 'html' }));
+        expect(html.selected[0]).toMatchObject({ kind: 'save', name: 'content.html', data: 'html-data' });
+    });
+
+    it('downloadOriginalImage 决定图片用缩略图还是原图', () => {
+        const thumb = resolveFiles([imageCandidate], fullCapabilities, prefs({ downloadOriginalImage: false }));
+        expect(describeFile(thumb.selected[0])).toBe('https://img/a-thumb.jpg');
+
+        const original = resolveFiles([imageCandidate], fullCapabilities, prefs({ downloadOriginalImage: true }));
+        expect(describeFile(original.selected[0])).toBe('https://file/a.jpg');
+    });
+
+    it('要原图但候选没有原图版本时回退到缩略图', () => {
+        // preview_only 且没有临时URL的图片：适配器只能给出缩略图
+        const thumbnailOnly: FileCandidate = {
+            role: 'attachment',
+            kind: 'download',
+            variants: imageCandidate.variants.filter(variant => variant.id === 'thumbnail'),
+        };
+
+        const { selected, dropped } = resolveFiles(
+            [thumbnailOnly],
+            fullCapabilities,
+            prefs({ downloadOriginalImage: true }),
+        );
+
+        expect(dropped).toHaveLength(0);
+        expect(describeFile(selected[0])).toBe('https://img/a-thumb.jpg');
+    });
+
+    it('只有 default 版本的文件不受「下载原图」影响', () => {
+        for (const downloadOriginalImage of [false, true]) {
+            const { selected } = resolveFiles([videoCandidate], fullCapabilities, prefs({ downloadOriginalImage }));
+            expect(describeFile(selected[0])).toBe('https://file/v.mp4');
+        }
+    });
+
+    it('偏好格式缺失时回退到另一个格式', () => {
+        // 适配器只给出 html（例如未来站点不提供纯文本）
+        const htmlOnly: FileCandidate = {
+            role: 'content',
+            kind: 'save',
+            variants: contentCandidate.variants.filter(variant => variant.id === 'html'),
+        };
+
+        const { selected } = resolveFiles([htmlOnly], fullCapabilities, prefs({ textContent: 'txt' }));
+        expect(selected[0]).toMatchObject({ kind: 'save', name: 'content.html' });
+    });
+
+    it('没有任何可用版本时丢弃并记为 variant-unavailable', () => {
+        const empty: FileCandidate = { role: 'attachment', kind: 'download', variants: [] };
+        const { selected, dropped } = resolveFiles([empty], fullCapabilities, prefs());
+
+        expect(selected).toHaveLength(0);
+        expect(dropped).toEqual([{ name: '', role: 'attachment', reason: 'variant-unavailable' }]);
+    });
+
+    it('只为被选中的版本构造文件（未选中的版本不付出构造代价）', () => {
+        const created: string[] = [];
+        const lazyVariant = (id: 'thumbnail' | 'original', url: string): FileVariant => ({
+            id,
+            name: 'lazy.jpg',
+            create: () => {
+                created.push(id);
+                return { kind: 'download', name: 'lazy.jpg', path: '/lazy.jpg', url };
+            },
+        });
+        const lazyCandidate: FileCandidate = {
+            role: 'attachment',
+            kind: 'download',
+            variants: [
+                lazyVariant('thumbnail', 'https://img/lazy.jpg'),
+                lazyVariant('original', 'https://file/lazy.jpg'),
+            ],
+        };
+
+        resolveFiles([lazyCandidate], fullCapabilities, prefs({ downloadOriginalImage: true }));
+
+        expect(created).toEqual(['original']);
     });
 });

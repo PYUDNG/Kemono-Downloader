@@ -124,7 +124,13 @@ export interface TaskRuntimeState {
 }
 
 /** 候选被丢弃的原因 */
-export type DropReason = 'preference' | 'engine-capability';
+export type DropReason =
+    /** 用户偏好不要（`textContent='none'`、`noCoverFile=true`） */
+    | 'preference'
+    /** 引擎不支持该写入通道（如 aria2 无 `save`） */
+    | 'engine-capability'
+    /** 候选没有可下载版本（适配器给出了候选但一个版本都不可用） */
+    | 'variant-unavailable';
 
 /**
  * 策略层丢弃的候选  
@@ -153,6 +159,8 @@ export type FileRole = 'attachment' | 'cover' | 'content';
  * 资源内的文件（叶子内容）  
  * - `download`: 需要网络请求下载的文件（附件、封面图等）
  * - `save`: 无需网络请求、直接保存内存/页面中提取数据的文件（文字内容、页面快照等）
+ *
+ * 这是**最终产物**：由策略层从候选里选定一个版本后产出，站点适配器不直接构造它
  */
 export type FileSpec =
     | {
@@ -164,17 +172,52 @@ export type FileSpec =
         url: string;
         size?: number;
         checksum?: string;
-        /** 文件角色（策略层应用用户偏好时使用） */
-        role?: FileRole;
     }
     | {
         kind: 'save';
         name: string;
         path: string;
         data: string | Blob | File | FileSystemFileHandle;
-        /** 文件角色（策略层应用用户偏好时使用） */
-        role?: FileRole;
     };
+
+/**
+ * 候选文件的可选版本标识  
+ * 站点适配器只负责声明“有哪些版本”，挑哪个由策略层按用户偏好决定
+ * - `default`: 唯一版本（普通附件、视频、压缩包等没有偏好可选项的文件）
+ * - `txt` / `html`: 文字内容的两种格式
+ * - `thumbnail` / `original`: 图片的缩略图与原图
+ */
+export type FileVariantId = 'default' | 'txt' | 'html' | 'thumbnail' | 'original';
+
+/**
+ * 候选文件的一个版本  
+ * 版本的文件名与内容分开：`name` 立即可读（供丢弃提示等展示用途），`create()` 只在被选中时才构造，
+ * 避免为用户没选的版本付出代价（如文字内容的 txt 转换需要一次 DOM 解析）
+ */
+export interface FileVariant {
+    id: FileVariantId;
+    /** 该版本的文件名（同一候选的不同版本可能不同名，如`content.txt`/`content.html`） */
+    name: string;
+    /** 构造该版本的完整文件规格（策略层只会调用被选中版本的`create`） */
+    create(): FileSpec;
+}
+
+/**
+ * 站点适配器产出的候选文件  
+ * 只描述“有什么”，不代替用户决定“要哪个版本”；策略层选定一个版本后才变成{@link FileSpec}
+ */
+export interface FileCandidate {
+    /** 文件角色（策略层据此解释用户偏好） */
+    role?: FileRole;
+    /**
+     * 写入通道：`download`需要网络请求、`save`直接写内存数据  
+     * 同一候选的各版本不会改变通道（txt/html 都是`save`、缩略图/原图都是`download`），
+     * 因此能力判定不需要构造版本
+     */
+    kind: FileSpec['kind'];
+    /** 可用版本；至少一个，顺序仅作兜底（策略层优先按偏好挑选） */
+    variants: FileVariant[];
+}
 
 /**
  * 可下载资源（任意可嵌套的可下载单元）  
@@ -205,9 +248,10 @@ export interface Resource {
     meta: ResourceMeta;
 
     /**
-     * 本层包含的文件（叶子内容）
+     * 本层包含的文件候选（叶子内容）  
+     * 策略层按用户偏好与引擎能力从中选定最终文件列表
      */
-    files?: FileSpec[];
+    files?: FileCandidate[];
 
     /**
      * 嵌套的子资源（递归）
@@ -249,7 +293,7 @@ export interface DownloadTarget {
 
 /**
  * 影响“要哪些文件”的用户偏好  
- * 由框架读取后注入展开函数与策略层，站点适配器不再直接读全局设置
+ * 只由策略层消费：适配器不读偏好，也不按偏好决定产出（只声明候选与版本）
  */
 export interface DownloadPreferences {
     textContent: 'none' | 'txt' | 'html';
@@ -260,14 +304,13 @@ export interface DownloadPreferences {
 /**
  * 展开函数  
  * 由 site adapter 提供：将stub资源（只有`source`）展开为实体（填充`name`/`meta`/`files`/`children`）  
+ * 适配器只产出候选（`FileCandidate`）；是否下载、用哪个版本由策略层决定
  * @param resource 待展开的资源
  * @param signal 被 abort 时应尽快放弃本次请求（一键重试的取消会用到）
- * @param preferences 框架注入的用户偏好；省略时适配器可回退读取全局设置（仅供直接调用/测试）
  */
 export type ExpandFn = (
     resource: Resource,
     signal?: AbortSignal,
-    preferences?: DownloadPreferences,
 ) => Promise<void>;
 
 /**

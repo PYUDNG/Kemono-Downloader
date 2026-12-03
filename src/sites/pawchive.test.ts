@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FileSpec } from '@/modules/downloader/types/model.js';
+import {
+    candidatesByRole,
+    variantFile,
+    variantIds,
+    variantUrls,
+} from '../../tests/helpers/candidates.js';
 import { testChecker } from '@/utils/main.js';
 import { __clearResponses, __clearStorage, __setResponse } from '../../tests/mocks/gm.js';
 
@@ -33,6 +38,7 @@ vi.mock('@/modules/downloader/main.js', () => ({
 // #endregion
 
 import { pawchive, assets, capabilities } from './pawchive.js';
+import { resolveFiles } from '@/modules/downloader/policy.js';
 import { globalStorage } from '@/storage.js';
 
 const storage = globalStorage.withKeys('downloader');
@@ -128,7 +134,7 @@ describe('pawchive.resolve', () => {
 });
 
 describe('pawchive.expand', () => {
-    it('展开完整帖子（扁平结构归一化）：填充名称/meta/files', async () => {
+    it('展开完整帖子（扁平结构归一化）：填充名称/meta/文件候选', async () => {
         registerPostResponses();
 
         const resource = pawchive.resolve({
@@ -143,15 +149,23 @@ describe('pawchive.expand', () => {
         expect(resource.meta.Year).toBe(2026);
         expect(resource.meta.Month).toBe(8);
 
-        // 附件 + 封面 = 2 个文件
-        expect(resource.files).toHaveLength(2);
-        const [attachment, cover] = resource.files! as [Extract<FileSpec, { kind: 'download' }>, Extract<FileSpec, { kind: 'download' }>];
-        // 全量文件URL：file.子域，使用完整路径（新API路径首段前缀不影响原文件URL）
-        expect(attachment.url).toBe(`https://file.pawchive.pw/data${ VIDEO_PATH }`);
-        expect(cover.url).toBe(`https://file.pawchive.pw/data${ COVER_PATH }`);
+        // 文字内容 + 附件 + 封面 = 3 个候选（适配器不看偏好，一律给出）
+        expect(resource.files).toHaveLength(3);
+
+        // 附件（mp4，非图片）：只有一个版本，走 file. 子域完整路径
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        expect(variantIds(attachment)).toEqual(['default']);
+        expect(variantUrls(attachment).default).toBe(`https://file.pawchive.pw/data${ VIDEO_PATH }`);
+
+        // 封面（图片）：缩略图 + 原图两个版本
+        const [cover] = candidatesByRole(resource, 'cover');
+        expect(variantUrls(cover)).toEqual({
+            thumbnail: `https://img.pawchive.pw/thumbnail/data${ COVER_THUMB_PATH }`,
+            original: `https://file.pawchive.pw/data${ COVER_PATH }`,
+        });
     });
 
-    it('has_full=false 不再跳过全部文件：逐文件标记可用的照常下载', async () => {
+    it('has_full=false 不再跳过全部文件：逐文件标记可用的照常给出候选', async () => {
         registerPostResponses({
             ...FULL_POST_RESPONSE,
             has_full: false,
@@ -164,12 +178,12 @@ describe('pawchive.expand', () => {
         await pawchive.expand(resource);
 
         expect(resource.available).toBe(true);
-        expect(resource.files).toHaveLength(2);
-        const files = resource.files! as Extract<FileSpec, { kind: 'download' }>[];
-        expect(files[0].url).toBe(`https://file.pawchive.pw/data${ VIDEO_PATH }`);
+        expect(resource.files).toHaveLength(3);
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        expect(variantUrls(attachment).default).toBe(`https://file.pawchive.pw/data${ VIDEO_PATH }`);
     });
 
-    it('preview_only 且提供 temp_url：开启“下载原图”时使用临时原文件URL（封面与附件）', async () => {
+    it('preview_only 且提供 temp_url：original 为临时原文件 URL（封面与附件）', async () => {
         registerPostResponses({
             ...FULL_POST_RESPONSE,
             file: {
@@ -197,44 +211,18 @@ describe('pawchive.expand', () => {
         });
         await pawchive.expand(resource);
 
-        expect(resource.files).toHaveLength(2);
-        const files = resource.files! as Extract<FileSpec, { kind: 'download' }>[];
-        expect(files.every(f => f.url === TEMP_IMAGE_URL)).toBe(true);
+        const images = [...candidatesByRole(resource, 'attachment'), ...candidatesByRole(resource, 'cover')];
+        expect(images).toHaveLength(2);
+        // 缩略图与原图两个版本都给出，选哪个由策略层按「下载原图」开关决定
+        for (const candidate of images) {
+            expect(variantUrls(candidate)).toEqual({
+                thumbnail: `https://img.pawchive.pw/thumbnail/data${ IMAGE_THUMB_PATH }`,
+                original: TEMP_IMAGE_URL,
+            });
+        }
     });
 
-    it('preview_only 且关闭“下载原图”：走 img 缩略图（新路径去掉首段存储前缀）', async () => {
-        storage.set('downloadOriginalImage', false);
-        registerPostResponses({
-            ...FULL_POST_RESPONSE,
-            file: {
-                name: '1.png',
-                path: IMAGE_PATH,
-                preview_only: true,
-                temp_url: TEMP_IMAGE_URL,
-                server: 'https://n1.pawchive.pw',
-            },
-            attachments: [
-                {
-                    name: '2.png',
-                    path: IMAGE_PATH,
-                    preview_only: true,
-                    temp_url: TEMP_IMAGE_URL,
-                    server: 'https://n1.pawchive.pw',
-                },
-            ],
-        });
-
-        const resource = pawchive.resolve({
-            kind: 'post', service: 'fanbox', creatorId: '2629698', postId: '12384631',
-        });
-        await pawchive.expand(resource);
-
-        expect(resource.files).toHaveLength(2);
-        const files = resource.files! as Extract<FileSpec, { kind: 'download' }>[];
-        expect(files.every(f => f.url === `https://img.pawchive.pw/thumbnail/data${ IMAGE_THUMB_PATH }`)).toBe(true);
-    });
-
-    it('preview_only 且没有 temp_url：回退到缩略图，不再生成404的原文件URL', async () => {
+    it('preview_only 且没有 temp_url：只提供缩略图版本，不生成404的原文件URL', async () => {
         registerPostResponses({
             ...FULL_POST_RESPONSE,
             file: {
@@ -258,11 +246,14 @@ describe('pawchive.expand', () => {
         });
         await pawchive.expand(resource);
 
-        expect(resource.files).toHaveLength(2);
-        const files = resource.files! as Extract<FileSpec, { kind: 'download' }>[];
-        expect(files.find(f => f.path === IMAGE_PATH)!.url)
+        expect(resource.files).toHaveLength(3);
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        const [cover] = candidatesByRole(resource, 'cover');
+        expect(variantIds(attachment)).toEqual(['thumbnail']);
+        expect(variantUrls(attachment).thumbnail)
             .toBe(`https://img.pawchive.pw/thumbnail/data${ IMAGE_THUMB_PATH }`);
-        expect(files.find(f => f.path === COVER_PATH)!.url)
+        expect(variantIds(cover)).toEqual(['thumbnail']);
+        expect(variantUrls(cover).thumbnail)
             .toBe(`https://img.pawchive.pw/thumbnail/data${ COVER_THUMB_PATH }`);
     });
 
@@ -285,9 +276,10 @@ describe('pawchive.expand', () => {
         await pawchive.expand(resource);
 
         expect(resource.available).toBe(true);
-        expect(resource.files).toHaveLength(1);
-        const [file] = resource.files! as [Extract<FileSpec, { kind: 'download' }>];
-        expect(file).toMatchObject({
+        expect(resource.files).toHaveLength(2);
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        expect(variantIds(attachment)).toEqual(['default']);
+        expect(variantFile(attachment)).toMatchObject({
             kind: 'download',
             name: '766500144.mp4',
             path: '/d/997776fad9f2d84b/766500144.mp4',
@@ -312,9 +304,9 @@ describe('pawchive.expand', () => {
         });
         await pawchive.expand(resource);
 
-        expect(resource.files).toHaveLength(1);
-        const [file] = resource.files! as [Extract<FileSpec, { kind: 'download' }>];
-        expect(file.url).toContain('t1.pawchive.pw/f/4e726aef65d98295/');
+        expect(resource.files).toHaveLength(2);
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        expect(variantUrls(attachment).default).toContain('t1.pawchive.pw/f/4e726aef65d98295/');
     });
 
     it('deferred 附件仅有HLS播放列表（m3u8）时跳过，视为不可用', async () => {
@@ -334,11 +326,11 @@ describe('pawchive.expand', () => {
         await pawchive.expand(resource);
 
         expect(resource.available).toBe(false);
-        expect(resource.files).toEqual([]);
+        // 只剩文字内容候选，附件一个都产不出来
+        expect(candidatesByRole(resource, 'attachment')).toHaveLength(0);
     });
 
-    it('textContent=html时在文件列表最前面插入save文件', async () => {
-        storage.set('textContent', 'html');
+    it('文字内容的两种格式都作为候选版本给出，不按偏好裁剪', async () => {
         registerPostResponses();
 
         const resource = pawchive.resolve({
@@ -346,18 +338,23 @@ describe('pawchive.expand', () => {
         });
         await pawchive.expand(resource);
 
-        expect(resource.files).toHaveLength(3);
-        const [content] = resource.files! as [Extract<FileSpec, { kind: 'save' }>, ...unknown[]];
-        expect(content).toMatchObject({
+        const [content] = candidatesByRole(resource, 'content');
+        expect(content.kind).toBe('save');
+        expect(variantIds(content)).toEqual(['txt', 'html']);
+        expect(variantFile(content, 'html')).toMatchObject({
             kind: 'save',
             name: 'content.html',
             path: '__internal_content__',
+            data: '<pre><p>本文</p></pre>',
         });
-        expect(content.data).toBe('<pre><p>本文</p></pre>');
+        expect(variantFile(content, 'txt')).toMatchObject({
+            kind: 'save',
+            name: 'content.txt',
+            data: '本文',
+        });
     });
 
-    it('非图片附件不应用“下载原图”开关，始终走原文件URL（图片仍走缩略图）', async () => {
-        storage.set('downloadOriginalImage', false);
+    it('非图片附件只有 default 版本，图片候选同时给出缩略图与原图', async () => {
         registerPostResponses();
 
         const resource = pawchive.resolve({
@@ -365,11 +362,46 @@ describe('pawchive.expand', () => {
         });
         await pawchive.expand(resource);
 
-        const files = resource.files! as Extract<FileSpec, { kind: 'download' }>[];
-        // 非图片附件（mp4）：始终走原文件URL
-        expect(files.find(f => f.path === VIDEO_PATH)!.url).toBe(`https://file.pawchive.pw/data${ VIDEO_PATH }`);
-        // 图片附件（封面）：仍按设置走缩略图URL（路径已去掉存储前缀）
-        expect(files.find(f => f.path === COVER_PATH)!.url).toBe(`https://img.pawchive.pw/thumbnail/data${ COVER_THUMB_PATH }`);
+        // 非图片附件（mp4）：只有 default，始终走原文件URL
+        const [video] = candidatesByRole(resource, 'attachment');
+        expect(variantIds(video)).toEqual(['default']);
+        expect(variantUrls(video).default).toBe(`https://file.pawchive.pw/data${ VIDEO_PATH }`);
+        // 图片附件（封面）：缩略图 + 原图
+        const [cover] = candidatesByRole(resource, 'cover');
+        expect(variantIds(cover)).toEqual(['thumbnail', 'original']);
+    });
+
+    it('策略层按「下载原图」偏好从候选版本中选定URL（适配器 + 策略层联动）', async () => {
+        registerPostResponses();
+
+        const resource = pawchive.resolve({
+            kind: 'post', service: 'fanbox', creatorId: '2629698', postId: '12384631',
+        });
+        await pawchive.expand(resource);
+
+        const capabilities = ['download', 'save'] as const;
+        const preferences = (downloadOriginalImage: boolean) => ({
+            textContent: 'html' as const,
+            noCoverFile: false,
+            downloadOriginalImage,
+        });
+        /** 把最终文件列表投影成便于比较的字符串（文字内容用文件名、下载文件用URL） */
+        const summarize = (downloadOriginalImage: boolean) => resolveFiles(
+            resource.files!,
+            capabilities,
+            preferences(downloadOriginalImage),
+        ).selected.map(file => file.kind === 'download' ? file.url : file.name);
+
+        expect(summarize(false)).toEqual([
+            'content.html',
+            `https://file.pawchive.pw/data${ VIDEO_PATH }`,
+            `https://img.pawchive.pw/thumbnail/data${ COVER_THUMB_PATH }`,
+        ]);
+        expect(summarize(true)).toEqual([
+            'content.html',
+            `https://file.pawchive.pw/data${ VIDEO_PATH }`,
+            `https://file.pawchive.pw/data${ COVER_PATH }`,
+        ]);
     });
 
     it('API返回错误时expand抛错', async () => {
@@ -395,23 +427,31 @@ describe('pawchive.assets', () => {
             .toBe('https://img.pawchive.pw/thumbnail/data/d1/61/d161e16b12a71688036941ac4e93bd2779a0141c887048cd9b4cd88865cc3daa.mp4');
     });
 
-    it('fullFile生成file子域URL', () => {
-        expect(assets.fullFile({ path: '/a/b.jpg' }, {} as any))
-            .toBe('https://file.pawchive.pw/data/a/b.jpg');
+    it('fullFileVariants：常规文件给出file子域URL（图片额外给出缩略图）', () => {
+        expect(assets.fullFileVariants({ path: '/a/b.jpg' }, {} as any)).toEqual({
+            thumbnail: 'https://img.pawchive.pw/thumbnail/data/a/b.jpg',
+            original: 'https://file.pawchive.pw/data/a/b.jpg',
+        });
+        expect(assets.fullFileVariants({ path: VIDEO_PATH }, {} as any))
+            .toEqual({ default: `https://file.pawchive.pw/data${ VIDEO_PATH }` });
     });
 
-    it('fullFile：preview_only 且无临时URL时走img缩略图（去掉存储前缀）', () => {
-        expect(assets.fullFile({ path: IMAGE_PATH, preview_only: true }, {} as any))
-            .toBe(`https://img.pawchive.pw/thumbnail/data${ IMAGE_THUMB_PATH }`);
+    it('fullFileVariants：preview_only 且无临时URL时只有缩略图版本（去掉存储前缀）', () => {
+        expect(assets.fullFileVariants({ path: IMAGE_PATH, preview_only: true }, {} as any)).toEqual({
+            thumbnail: `https://img.pawchive.pw/thumbnail/data${ IMAGE_THUMB_PATH }`,
+        });
     });
 
-    it('fullFile：preview_only 且有临时URL时，开启“下载原图”走临时URL', () => {
-        expect(assets.fullFile({ path: IMAGE_PATH, preview_only: true, temp_url: TEMP_IMAGE_URL }, {} as any))
-            .toBe(TEMP_IMAGE_URL);
+    it('fullFileVariants：preview_only 且有临时URL时，original为临时URL', () => {
+        expect(assets.fullFileVariants({ path: IMAGE_PATH, preview_only: true, temp_url: TEMP_IMAGE_URL }, {} as any))
+            .toEqual({
+                thumbnail: `https://img.pawchive.pw/thumbnail/data${ IMAGE_THUMB_PATH }`,
+                original: TEMP_IMAGE_URL,
+            });
     });
 
-    it('fullFile：无path/临时URL的延迟导入附件返回null', () => {
-        expect(assets.fullFile({ name: 'pending.mp4', deferred: true }, {} as any)).toBeNull();
+    it('fullFileVariants：无path/临时URL的延迟导入附件返回空对象', () => {
+        expect(assets.fullFileVariants({ name: 'pending.mp4', deferred: true }, {} as any)).toEqual({});
     });
 });
 

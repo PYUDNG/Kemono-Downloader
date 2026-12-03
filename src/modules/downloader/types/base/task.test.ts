@@ -16,6 +16,7 @@ vi.mock('@/styling.js', () => ({
 
 import { globalStorage } from '@/storage.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
+import { singleCandidate } from '../../policy.js';
 import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
 
 const storage = globalStorage.withKeys('downloader');
@@ -85,9 +86,9 @@ function makeResourceTask(options?: {
     const expand = options?.expand ?? vi.fn(async (resource: Resource) => {
         resource.name = 'Test Resource';
         resource.meta = { Title: 'T', Creator: 'C' };
-        resource.files = options?.files ?? [{
-            kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg',
-        }];
+        resource.files = options?.files ?? [
+            singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+        ];
         resource.children = options?.children;
     });
     const resource: Resource = {
@@ -113,7 +114,7 @@ describe('BaseResourceTask', () => {
         await task.init;
 
         // 第二个参数是本次展开的中断信号（一键重试取消时用）
-        expect(expand).toHaveBeenCalledWith(resource, expect.any(AbortSignal), expect.any(Object));
+        expect(expand).toHaveBeenCalledWith(resource, expect.any(AbortSignal));
         expect(task.name).toBe('Test Resource');
         expect(task.subTasks).toHaveLength(1);
         expect(task.subTasks[0].type).toBe('file');
@@ -128,8 +129,11 @@ describe('BaseResourceTask', () => {
             template: '{P}_{Name}',
             capabilities: ['download'],
             files: [
-                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello', role: 'content' },
-                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
+                singleCandidate(
+                    { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
+                    'content',
+                ),
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
             ],
         });
         await task.init;
@@ -148,8 +152,11 @@ describe('BaseResourceTask', () => {
             template: '{P}_{Name}',
             capabilities: ['download', 'save'],
             files: [
-                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello', role: 'content' },
-                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
+                singleCandidate(
+                    { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
+                    'content',
+                ),
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
             ],
         });
         await task.init;
@@ -161,8 +168,8 @@ describe('BaseResourceTask', () => {
 
     it('run递归执行子任务并聚合进度与状态', async () => {
         const { task } = makeResourceTask({ files: [
-            { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
-            { kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' },
+            singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+            singleCandidate({ kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' }),
         ] });
         await task.init;
         await task.run();
@@ -175,8 +182,8 @@ describe('BaseResourceTask', () => {
     it('任一子任务失败时任务整体为error', async () => {
         const { task } = makeResourceTask({
             files: [
-                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
-                { kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' },
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+                singleCandidate({ kind: 'download', name: 'b.jpg', path: '/b.jpg', url: 'https://x/b.jpg' }),
             ],
             fileTaskFactory: (parent, target) =>
                 target.path === 'a.jpg' ?
@@ -212,9 +219,9 @@ describe('BaseResourceTask', () => {
             if (fail) throw new Error('network error');
             resource.name = 'Retried';
             resource.meta = {};
-            resource.files = [{
-                kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg',
-            }];
+            resource.files = [
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+            ];
         };
         const { task } = makeResourceTask({ expand });
 
@@ -257,9 +264,9 @@ describe('BaseResourceTask', () => {
                 } else {
                     // 子资源：填充文件
                     resource.name = 'Child';
-                    resource.files = [{
-                        kind: 'download', name: 'c.jpg', path: '/c.jpg', url: 'https://x/c.jpg',
-                    }];
+                    resource.files = [
+                        singleCandidate({ kind: 'download', name: 'c.jpg', path: '/c.jpg', url: 'https://x/c.jpg' }),
+                    ];
                 }
             },
         });

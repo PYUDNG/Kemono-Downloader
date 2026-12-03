@@ -7,8 +7,6 @@ import { toThumbnailPath } from './kemono-family/file-path.js';
 import { registerSiteFilenameSetting } from './kemono-family/settings.js';
 import { createKemonoCreatorModule, createKemonoPostModule } from './kemono-family/flows/index.js';
 import type { SiteAssets, SiteCapabilities } from './kemono-family/types.js';
-import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
-import { readDownloadPreferences } from '@/modules/downloader/policy.js';
 import type { Resource } from '@/modules/downloader/types/model.js';
 import type { Site } from './types.js';
 
@@ -64,24 +62,31 @@ function fullFileURL(value: string): string {
     return `${ getFileserverForValue(path) }${ path }`;
 }
 
-export const assets: SiteAssets = {
-    thumbnail(path) {
-        return `https://img.${ location.host }/thumbnail/data${ toThumbnailPath(path) }`;
-    },
+/**
+ * 缩略图URL
+ * @param path 服务器上的原始路径
+ */
+function thumbnailURL(path: string): string {
+    return `https://img.${ location.host }/thumbnail/data${ toThumbnailPath(path) }`;
+}
 
-    fullFile(file, data, preferences) {
-        if (!file.path) return null;
-        // 非图片附件（视频/压缩包等）：始终走原始文件服务器子域，不应用「下载原图」开关
-        if (!isImageFile(file)) {
-            return fullFileURL(file.path);
-        }
-        if ((preferences ?? readDownloadPreferences()).downloadOriginalImage) {
-            const preview = data.previews?.find(p => p.path === file.path);
-            // preview.server be like: 'https://n3.kemono.cr'
-            const server = preview?.server ?? `https://n1.${ location.host }`;
-            return `${ server }/data${ file.path }`;
-        }
-        return `https://img.${ location.host }/thumbnail/data${ toThumbnailPath(file.path) }`;
+export const assets: SiteAssets = {
+    thumbnail: thumbnailURL,
+
+    fullFileVariants(file, data) {
+        if (!file.path) return {};
+
+        // 非图片附件（视频/压缩包等）：只有一种版本，无所谓原图/缩略图
+        if (!isImageFile(file)) return { default: fullFileURL(file.path) };
+
+        // 图片：同时给出缩略图与原图，由策略层按「下载原图」开关选择
+        const preview = data.previews?.find(p => p.path === file.path);
+        // preview.server be like: 'https://n3.kemono.cr'
+        const server = preview?.server ?? `https://n1.${ location.host }`;
+        return {
+            thumbnail: thumbnailURL(file.path),
+            original: `${ server }/data${ file.path }`,
+        };
     },
 
     discordFile(path) {
@@ -108,8 +113,8 @@ const resolve = createPostsResolver();
  * 展开资源  
  * 委托给Kemono系站点通用展开逻辑
  */
-async function expand(resource: Resource, signal?: AbortSignal, preferences?: DownloadPreferences): Promise<void> {
-    await expandPostResource({ api, assets, capabilities }, resource, signal, preferences);
+async function expand(resource: Resource, signal?: AbortSignal): Promise<void> {
+    await expandPostResource({ api, assets, capabilities }, resource, signal);
 }
 
 // #region 站点定义

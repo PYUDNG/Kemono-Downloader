@@ -9,8 +9,6 @@ import { isImageFile } from './kemono-family/file-type.js';
 import { isHlsUrl, toThumbnailPath } from './kemono-family/file-path.js';
 import { createKemonoCreatorModule, createKemonoPostModule } from './kemono-family/flows/index.js';
 import type { SiteAssets, SiteCapabilities } from './kemono-family/types.js';
-import type { DownloadPreferences } from '@/modules/downloader/types/model.js';
-import { readDownloadPreferences } from '@/modules/downloader/policy.js';
 import type { Resource } from '@/modules/downloader/types/model.js';
 import type { Site } from './types.js';
 
@@ -51,14 +49,15 @@ export const assets: SiteAssets = {
 
     /**
      * pawchive全量文件统一由`file.`子域提供（实测验证）  
-     * 新API为未导入/延迟导入的文件下发临时签名URL，需按文件类型与设置选择：
-     * - 视频等转码附件优先使用`temp_download_url`（`temp_url`可能是m3u8播放列表）
-     * - `preview_only`（原始文件未导入）：开启「下载原图」且有临时URL时下载原文件，否则回退`img.`缩略图
-     * - `deferred`（尚未落盘）：无`path`，只能使用临时URL；临时URL也未生成时返回`null`（无法下载）
+     * 新API为未导入/延迟导入的文件下发临时签名URL，按文件类型给出可用版本：
+     * - 视频等转码附件优先使用`temp_download_url`（`temp_url`可能是m3u8播放列表），没有版本可选
+     * - `preview_only`（原始文件未导入）：`original`为临时URL（可能缺失），`thumbnail`为`img.`缩略图
+     * - `deferred`（尚未落盘）：无`path`，只能使用临时URL；临时URL也未生成时返回空对象（无法下载）
+     * 选哪个版本由策略层按「下载原图」开关决定
      */
-    fullFile(file, _data, preferences) {
+    fullFileVariants(file) {
         // 转码附件的直链下载地址（优先于m3u8播放列表）
-        if (file.temp_download_url) return file.temp_download_url;
+        if (file.temp_download_url) return { default: file.temp_download_url };
 
         const isImage = isImageFile(file);
         // 可作为普通文件下载的临时URL（排除HLS播放列表）
@@ -67,20 +66,23 @@ export const assets: SiteAssets = {
         // preview_only：原始文件未导入。新API通过临时URL开放原始文件；没有临时URL时只能取缩略图
         if (file.preview_only) {
             // 非图片没有缩略图可用，只能走临时URL
-            if (!isImage) return tempURL;
-            if (!file.path) return tempURL;
-            return (preferences ?? readDownloadPreferences()).downloadOriginalImage && tempURL ?
-                tempURL :
-                thumbnailURL(file.path);
+            if (!isImage || !file.path) return tempURL ? { default: tempURL } : {};
+            return {
+                thumbnail: thumbnailURL(file.path),
+                ...(tempURL ? { original: tempURL } : {}),
+            };
         }
 
         // 延迟导入附件（可能没有path）：使用临时URL；没有则当前无法下载
-        if (file.deferred || !file.path) return tempURL;
+        if (file.deferred || !file.path) return tempURL ? { default: tempURL } : {};
 
-        // 常规文件：非图片始终走原文件URL；图片按「下载原图」开关
+        // 常规文件：非图片只有原文件URL；图片同时给出缩略图与原文件URL
         const original = `https://file.${ location.host }/data${ file.path }`;
-        if (!isImage || (preferences ?? readDownloadPreferences()).downloadOriginalImage) return original;
-        return thumbnailURL(file.path);
+        if (!isImage) return { default: original };
+        return {
+            thumbnail: thumbnailURL(file.path),
+            original,
+        };
     },
 };
 
@@ -122,8 +124,8 @@ const resolve = createPostsResolver();
  * 委托给Kemono系站点通用展开逻辑；文件可用性由API逐文件标记（`preview_only`/`deferred`），
  * 新API的临时URL（`temp_url`/`temp_download_url`）使未导入的文件同样可下载
  */
-async function expand(resource: Resource, signal?: AbortSignal, preferences?: DownloadPreferences): Promise<void> {
-    await expandPostResource({ api, assets, capabilities }, resource, signal, preferences);
+async function expand(resource: Resource, signal?: AbortSignal): Promise<void> {
+    await expandPostResource({ api, assets, capabilities }, resource, signal);
 }
 
 // #region 站点定义

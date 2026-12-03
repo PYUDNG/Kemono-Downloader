@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FileSpec } from '@/modules/downloader/types/model.js';
+import { candidatesByRole, variantFile, variantIds, variantUrls } from '../../tests/helpers/candidates.js';
 import { testChecker } from '@/utils/main.js';
 import { __clearResponses, __clearStorage, __setResponse } from '../../tests/mocks/gm.js';
 
@@ -117,7 +117,7 @@ describe('kemono.resolve', () => {
 });
 
 describe('kemono.expand', () => {
-    it('展开post资源：填充名称/meta/files', async () => {
+    it('展开post资源：填充名称/meta/文件候选', async () => {
         registerPostResponses();
 
         const resource = kemono.resolve({
@@ -135,22 +135,35 @@ describe('kemono.expand', () => {
         expect(resource.meta.Service).toBe('fanbox');
         expect(resource.meta.Year).toBe(2025);
         expect(resource.meta.Month).toBe(6);
-        // 附件 + 封面 = 2 个文件
-        expect(resource.files).toHaveLength(2);
-        const [attachment, cover] = resource.files! as [Extract<FileSpec, { kind: 'download' }>, Extract<FileSpec, { kind: 'download' }>];
-        // 附件URL来自previews.server
-        expect(attachment).toMatchObject({
+
+        // 文字内容 + 附件 + 封面 = 3 个候选（适配器不看偏好，一律给出）
+        expect(resource.files).toHaveLength(3);
+
+        // 文字内容：两种格式都作为版本交上来，选哪个由策略层决定
+        const [content] = candidatesByRole(resource, 'content');
+        expect(content.kind).toBe('save');
+        expect(variantIds(content)).toEqual(['txt', 'html']);
+
+        // 附件：图片同时给出缩略图与原图；原图URL来自previews.server
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        expect(attachment.kind).toBe('download');
+        expect(variantUrls(attachment)).toEqual({
+            thumbnail: 'https://img.kemono.cr/thumbnail/data/a/b.jpg',
+            original: 'https://n3.kemono.cr/data/a/b.jpg',
+        });
+        expect(variantFile(attachment, 'original')).toMatchObject({
             kind: 'download',
             name: 'a.jpg',
             path: '/a/b.jpg',
-            url: 'https://n3.kemono.cr/data/a/b.jpg',
         });
-        // 封面无preview信息，回退n1
-        expect(cover.url).toBe('https://n1.kemono.cr/data/co/ver.png');
+
+        // 封面图（图片）：同样给出两个版本；无preview信息时原图回退n1
+        const [cover] = candidatesByRole(resource, 'cover');
+        expect(variantUrls(cover).original).toBe('https://n1.kemono.cr/data/co/ver.png');
     });
 
-    it('textContent=html时在文件列表最前面插入save文件', async () => {
-        storage.set('textContent', 'html');
+    it('文字内容的两种格式都作为候选版本给出，不按偏好裁剪', async () => {
+        storage.set('textContent', 'none');
         registerPostResponses();
 
         const resource = kemono.resolve({
@@ -158,17 +171,23 @@ describe('kemono.expand', () => {
         });
         await kemono.expand(resource);
 
-        expect(resource.files).toHaveLength(3);
-        const [content] = resource.files! as [Extract<FileSpec, { kind: 'save' }>, ...unknown[]];
-        expect(content).toMatchObject({
+        const [content] = candidatesByRole(resource, 'content');
+        expect(variantIds(content)).toEqual(['txt', 'html']);
+        // 版本内容惰性构造：只有取用的那个格式才会真正格式化
+        expect(variantFile(content, 'html')).toMatchObject({
             kind: 'save',
             name: 'content.html',
             path: '__internal_content__',
+            data: '<pre><p>hi</p></pre>',
         });
-        expect(content.data).toBe('<pre><p>hi</p></pre>');
+        expect(variantFile(content, 'txt')).toMatchObject({
+            kind: 'save',
+            name: 'content.txt',
+            data: 'hi',
+        });
     });
 
-    it('封面是否下载由策略层决定：展开仍返回封面候选', async () => {
+    it('封面是否下载由策略层决定：适配器不读 noCoverFile，仍返回封面候选', async () => {
         storage.set('noCoverFile', true);
         registerPostResponses();
 
@@ -177,16 +196,11 @@ describe('kemono.expand', () => {
         });
         await kemono.expand(resource);
 
-        // 适配器不再读取 noCoverFile：封面照样作为候选返回，由策略层按偏好过滤
-        expect(resource.files).toHaveLength(2);
-        expect(resource.files![1]).toMatchObject({
-            kind: 'download',
-            url: 'https://n1.kemono.cr/data/co/ver.png',
-            role: 'cover',
-        });
+        expect(candidatesByRole(resource, 'cover')).toHaveLength(1);
+        expect(candidatesByRole(resource, 'cover')[0].kind).toBe('download');
     });
 
-    it('downloadOriginalImage=false时使用缩略图URL', async () => {
+    it('图片候选同时给出缩略图与原图，不按 downloadOriginalImage 裁剪', async () => {
         storage.set('downloadOriginalImage', false);
         registerPostResponses();
 
@@ -195,12 +209,14 @@ describe('kemono.expand', () => {
         });
         await kemono.expand(resource);
 
-        const [attachment] = resource.files! as [Extract<FileSpec, { kind: 'download' }>];
-        expect(attachment.url).toBe('https://img.kemono.cr/thumbnail/data/a/b.jpg');
+        const [attachment] = candidatesByRole(resource, 'attachment');
+        expect(variantUrls(attachment)).toEqual({
+            thumbnail: 'https://img.kemono.cr/thumbnail/data/a/b.jpg',
+            original: 'https://n3.kemono.cr/data/a/b.jpg',
+        });
     });
 
-    it('非图片附件不应用“下载原图”开关，始终走原图文件服务器URL', async () => {
-        storage.set('downloadOriginalImage', false);
+    it('非图片附件只提供一个版本（无所谓原图/缩略图）', async () => {
         __setResponse('https://kemono.cr/api/v1/fanbox/user/8062849/post/9998726', 200, {
             post: {
                 ...POST_RESPONSE.post,
@@ -225,13 +241,15 @@ describe('kemono.expand', () => {
         });
         await kemono.expand(resource);
 
-        const files = resource.files! as Extract<FileSpec, { kind: 'download' }>[];
-        // 图片附件：应用开关 → 缩略图URL
-        expect(files.find(f => f.path === '/a/b.jpg')!.url).toBe('https://img.kemono.cr/thumbnail/data/a/b.jpg');
-        // 非图片附件（zip）：始终走原图文件服务器URL
-        expect(files.find(f => f.path === '/a/b.zip')!.url).toBe('https://n1.kemono.cr/data/a/b.zip');
-        // 封面图（图片）：应用开关 → 缩略图URL
-        expect(files.find(f => f.path === '/co/ver.png')!.url).toBe('https://img.kemono.cr/thumbnail/data/co/ver.png');
+        const attachments = candidatesByRole(resource, 'attachment');
+        const image = attachments.find(item => variantFile(item)?.path === '/a/b.jpg')!;
+        const archive = attachments.find(item => variantFile(item)?.path === '/a/b.zip')!;
+
+        // 图片附件：缩略图 + 原图
+        expect(variantIds(image)).toEqual(['thumbnail', 'original']);
+        // 非图片附件（zip）：只有 default，始终走原文件服务器URL
+        expect(variantIds(archive)).toEqual(['default']);
+        expect(variantUrls(archive).default).toBe('https://n1.kemono.cr/data/a/b.zip');
     });
 
     it('API返回错误时expand抛错', async () => {
@@ -250,14 +268,22 @@ describe('kemono.assets', () => {
             .toBe('https://img.kemono.cr/thumbnail/data/a/b.jpg');
     });
 
-    it('fullFile优先使用previews.server', () => {
-        const url = assets.fullFile({ path: '/a/b.jpg' }, POST_RESPONSE as any);
-        expect(url).toBe('https://n3.kemono.cr/data/a/b.jpg');
+    it('fullFileVariants：图片同时给出缩略图与原图，原图优先previews.server', () => {
+        expect(assets.fullFileVariants({ path: '/a/b.jpg' }, POST_RESPONSE as any)).toEqual({
+            thumbnail: 'https://img.kemono.cr/thumbnail/data/a/b.jpg',
+            original: 'https://n3.kemono.cr/data/a/b.jpg',
+        });
     });
 
-    it('fullFile无previews时回退n1', () => {
-        const url = assets.fullFile({ path: '/x/y.png' }, POST_RESPONSE as any);
-        expect(url).toBe('https://n1.kemono.cr/data/x/y.png');
+    it('fullFileVariants：无previews时原图回退n1', () => {
+        expect(assets.fullFileVariants({ path: '/x/y.png' }, POST_RESPONSE as any).original)
+            .toBe('https://n1.kemono.cr/data/x/y.png');
+    });
+
+    it('fullFileVariants：非图片只有default版本；无path返回空对象', () => {
+        expect(assets.fullFileVariants({ path: '/a/b.zip' }, POST_RESPONSE as any))
+            .toEqual({ default: 'https://n1.kemono.cr/data/a/b.zip' });
+        expect(assets.fullFileVariants({ name: 'no-path.zip' }, POST_RESPONSE as any)).toEqual({});
     });
 });
 

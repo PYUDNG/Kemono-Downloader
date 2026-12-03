@@ -12,6 +12,7 @@ vi.mock('@/styling.js', () => ({
 
 import { globalStorage } from '@/storage.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
+import { singleCandidate } from '../../policy.js';
 import type { DownloadTarget, ExpandFn } from '../model.js';
 
 const storage = globalStorage.withKeys('downloader');
@@ -37,7 +38,7 @@ function makeTask(fileTaskFactory: (parent: BaseResourceTask, target: DownloadTa
     const expand: ExpandFn = async resource => {
         resource.name = 'root';
         resource.meta = {};
-        resource.files = [{ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }];
+        resource.files = [singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' })];
     };
     return new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
         engine: 'fake',
@@ -120,7 +121,7 @@ describe('retry policy', () => {
             if (attempts <= 2) throw new Error('api down');
             resource.name = 'root';
             resource.meta = {};
-            resource.files = [{ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }];
+            resource.files = [singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' })];
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
             engine: 'fake',

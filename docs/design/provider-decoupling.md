@@ -83,31 +83,45 @@ interface Transport {
 
 设置项禁用、候选过滤都从这张表派生，避免两份声明漂移。
 
-### 4.1 策略层（已实现）
+### 4.1 策略层（已实现，含候选版本模型）
 
 `modules/downloader/policy.ts` 是“下载请求 → 最终文件列表”的唯一收敛点：
 
 ```ts
-type FileRole = 'attachment' | 'cover' | 'content';   // 适配器标注语义身份
+type FileRole = 'attachment' | 'cover' | 'content';                     // 适配器标注语义身份
+type FileVariantId = 'default' | 'txt' | 'html' | 'thumbnail' | 'original';
+
+// 适配器产出候选：只描述“有什么”，不含最终选择
+interface FileCandidate {
+    role?: FileRole;
+    kind: 'download' | 'save';        // 写入通道；同一候选的各版本不会改变它
+    variants: FileVariant[];          // { id, name, create(): FileSpec }
+}
 
 resolveFiles(candidates, capabilities, preferences?)
-  → { selected: FileSpec[], dropped: { candidate, reason: 'preference' | 'engine-capability' }[] }
+  → {
+      selected: FileSpec[],
+      dropped: { name, role, reason: 'preference' | 'engine-capability' | 'variant-unavailable' }[],
+    }
 ```
 
 - 先判偏好（要不要）：`role='content'` 依赖 `textContent !== 'none'`，`role='cover'` 依赖 `!noCoverFile`；
-- 再判能力（能不能）：`file.kind`（`download` / `save`）必须在引擎能力内；
+- 再判能力（能不能）：`candidate.kind` 必须在引擎能力内（各版本通道一致，因此无需先构造版本即可判定）；
+- 最后选版本（哪个）：`textContent` 选 `txt`/`html`，`downloadOriginalImage` 选 `thumbnail`/`original`；偏好版本缺失时按 `default → thumbnail → original → txt → html` 退让（“要原图但没有原图”退到缩略图，视频这类只有 `default` 的候选总能命中）；
 - 顺序不变，`{P}` 编号基于 `selected` 计算，因此不会出现“被过滤项仍占号”；
 - 被丢弃项带原因返回；任务行对 `engine-capability` 的丢弃显示「已跳过 N 项（当前下载器不支持）」，悬停列出文件名。
 
-- **角色归属**：`role` 由站点适配器标注（只有它知道这个文件是附件、封面还是文字内容），策略层只消费标签，不做启发式猜测。
-- **偏好归属**：框架读取偏好后注入 `ExpandFn`（第三个参数）与 `SiteAssets.fullFile`；适配器不再直接读全局设置（未注入时经 `policy.readDownloadPreferences()` 读取，供直接调用/测试兜底）。
+**职责划分**：
+
+- **角色**：`role` 由站点适配器标注（只有它知道这个文件是附件、封面还是文字内容），策略层只消费标签，不做启发式猜测。
+- **版本**：适配器给出可用版本及其内容（`SiteAssets.fullFileVariants()` 返回 `{ default?, thumbnail?, original? }` 的URL映射），但**不选**；文字内容的 `txt`/`html` 两种格式同样都交上来。
+- **偏好**：只有策略层读偏好（`readDownloadPreferences()`）。`ExpandFn` 与 `SiteAssets` 的签名里**没有** `preferences` 参数，所以适配器在类型层面就无法按偏好裁剪产出（早期“注入偏好”的做法已被此模型取代）。
+- **惰性构造**：`FileVariant.create()` 只在被选中时调用——文字内容的 `txt` 转换需要一次 DOM 解析，未被选中的格式不付出代价；`name` 单独给出，丢弃提示不需要构造文件内容。
+- **可用性是站点事实**：`resource.available` 不再受用户偏好影响，只看附件/封面是否全都拿不到可用版本。
 
 **当前遗留**：
 
-- `textContent` 的**内容格式**（txt/html）仍由适配器按注入的偏好生成；偏好为 `none` 时适配器不产生 content 候选，策略层的 `preference` 判定对 content 目前是兜底；
-- `downloadOriginalImage` 仍是 `SiteAssets.fullFile` 内的 URL 选择（内容变体），但已改为接收注入的 `preferences`；后续可把候选扩展为“带 variants”，由策略层选择变体。
-
-- 候选过滤只看**写入通道**：`file.kind`（`download` / `save`）必须在引擎能力里；aria2 不声明 `save`，因此文字内容文件被过滤，附件编号从 1 开始；
+- 候选过滤只看**写入通道**：`candidate.kind`（`download` / `save`）必须在引擎能力里；aria2 不声明 `save`，因此文字内容文件被过滤，附件编号从 1 开始；
 - `TaskLike.provider` → `TaskLike.engine`；
 - 任务行内动作按**任务自己的引擎**；设置项禁用按**当前默认引擎**（它描述“下一次下载”）。
 
@@ -141,12 +155,13 @@ resolveFiles(candidates, capabilities, preferences?)
 | 4 | 策略层：`resolveFiles` 统一应用偏好与能力，候选带 `role`；适配器不再读 `noCoverFile` | ✅ `3507677` |
 | 5 | 丢弃项 UI 提示（任务行「已跳过 N 项」）；偏好由框架注入 `ExpandFn`/`SiteAssets.fullFile` | ✅ `3b4e796` |
 | 6 | 「用当前下载器重新下载」：`FileTask.rebind` + 菜单动作 + 确认框；`engine.ts` 暴露当前引擎与传输器 | ✅ `9b6612b` |
+| 7 | 候选 variants 模型：`FileCandidate { role, kind, variants }`，`textContent` 的格式与 `downloadOriginalImage` 的 URL 版本都由策略层选择；适配器不再接收偏好（`ExpandFn`/`SiteAssets` 去掉 `preferences`，`fullFile` → `fullFileVariants`） | ✅ 见 `docs/development-log.md` |
 
 ### 尚未实现
 
 - 混合列表目前是“数据层支持 + 徽标区分”，尚无按下载器筛选/分组等 UI 增强。
-- `textContent` 的内容格式生成与 `downloadOriginalImage` 的 URL 变体仍在站点层（已接收注入的偏好，但变体选择未进入策略层；见 4.1 遗留）。
 - 改绑目前只支持**文件任务**（叶子）；容器级改绑需要连同 `fileTaskFactory` 一起替换，留作后续。
+- 版本模型只覆盖“同一文件的格式/URL 变体”；跨站点的默认值（如某站默认不提供原图）仍由 `SiteAssets` 的返回值表达，没有站点级偏好覆盖。
 
 ## 9. 风险与回滚
 

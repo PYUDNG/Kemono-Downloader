@@ -28,6 +28,7 @@ vi.mock('@/modules/downloader/main.js', () => ({
 }));
 
 import { detectSite } from './main.js';
+import { singleCandidate } from '@/modules/downloader/policy.js';
 import { testChecker } from '@/utils/main.js';
 import { defineModule } from '@/modules/types.js';
 import type { Site } from './types.js';
@@ -72,15 +73,15 @@ const gallerySite: Site = {
         throw new Error(`unsupported request kind: ${ request.kind }`);
     },
     async expand(resource) {
-        // 不依赖任何Kemono类型：直接构建文件列表
+        // 不依赖任何Kemono类型：直接构建文件候选（只给一个版本）
         resource.name = 'Demo Gallery';
         resource.meta = { GalleryID: resource.id };
-        resource.files = [{
+        resource.files = [singleCandidate({
             kind: 'download',
             name: 'img-1.jpg',
             path: '/images/1.jpg',
             url: 'https://cdn.gallery.example.com/images/1.jpg',
-        }];
+        })];
         resource.available = true;
     },
 };
@@ -127,12 +128,16 @@ describe('通用Site契约（非Kemono示例站点）', () => {
         expect(resource.name).toBe('Demo Gallery');
         expect(resource.meta.GalleryID).toBe('42');
         expect(resource.available).toBe(true);
-        expect(resource.files).toEqual([{
+        // 候选只声明一个版本；策略层会按需挑选
+        expect(resource.files).toHaveLength(1);
+        expect(resource.files![0].kind).toBe('download');
+        expect(resource.files![0].variants.map(variant => variant.id)).toEqual(['default']);
+        expect(resource.files![0].variants[0].create()).toEqual({
             kind: 'download',
             name: 'img-1.jpg',
             path: '/images/1.jpg',
             url: 'https://cdn.gallery.example.com/images/1.jpg',
-        }]);
+        });
     });
 
     it('resolve对未声明的请求kind抛错', () => {
