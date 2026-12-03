@@ -83,18 +83,23 @@ interface Transport {
 ## 7. 热切换流程
 
 1. 用户在设置里改 `provider` 设置项；
-2. `currentEngine`（模块级 ref）更新，仅用于**新建任务**；
-3. 已存在任务不受影响，继续用各自引擎跑完；
-4. 无需重挂 GUI：`TaskStore`、`TransportRegistry` 都是模块级单例，`provider` 实例这个概念被移除。
+2. `watch` 检测到变化，替换“当前默认下载器”实例（只影响之后新建的任务）；
+3. 已存在任务各自钉住了 engine，继续用原下载器跑完；
+4. 无需重挂 GUI：GUI 绑定的是共享 `TaskStore`，`provider` 退化为“当前默认下载器”，不再持有任务。
 
 ## 8. 迁移阶段与验收
 
-| 阶段 | 内容 | 验收 |
+| 阶段 | 内容 | 状态 / 提交 |
 | --- | --- | --- |
-| 0 | 抽出 `TaskStore`：任务数组、`removeTask`、`retryTask`、`retryFailed`、`activeBulkRetry` 迁入；provider 变成门面；`main.ts` 注入共享 store | 现有测试全绿；新增“两个 provider 共享一个 store 时看到同一份任务”用例 |
-| 1 | 定义 `Transport` 接口，三个 provider 的 `doRun/doAbort/doInterrupt` 迁入；`FileTask` 具体化，运行时句柄进 `AttemptContext` | 新增 transport 单测；下载/取消/重试行为不变 |
-| 2 | `task.provider: string` → `task.engine`；`supports()` 查注册表；任务行显示下载器徽标 | 新增“混合列表”用例：同一 store 下不同引擎任务各自动作正确 |
-| 3 | `currentEngine` 设置项驱动新任务；新增「用当前下载器重试」动作；删除 provider 实例相关代码 | 新增“切换后新任务用新引擎、旧任务不变”用例；刷新不再必需 |
+| 0 | 抽出 `TaskStore`：任务数组、`removeTask`、`retryTask`、`retryFailed`、`activeBulkRetry` 迁入；provider 变成门面；`main.ts` 注入共享 store | ✅ `d70e87c` |
+| 2a | `task.provider` → `task.engine`；`supports()` 按任务引擎查能力表；任务行显示下载器徽标 | ✅ `32b50cb` |
+| 1 | 定义 `Transport` 接口，三个 provider 的 `doRun/doAbort/doInterrupt` 迁入传输器；`FileTask` 具体化，运行时句柄进 `AttemptContext` | ✅ `9bce7ab` |
+| 3 | 切换设置只替换“当前默认下载器”，已有任务各自钉住 engine 继续完成；移除 `reload` 提示 | ✅ `823ffc6` |
+
+### 尚未实现
+
+- 「用当前下载器重试」的显式改绑动作（单个任务重新钉住 engine 并从头开始）。默认路径不会自动改绑，避免目标目录被悄悄改变；该动作需要在执行前提示“文件会保存到新下载器的目录”，留作后续增强。
+- 混合列表目前是“数据层支持 + 徽标区分”，尚无按下载器筛选/分组等 UI 增强。
 
 ## 9. 风险与回滚
 

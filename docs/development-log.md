@@ -15,6 +15,8 @@
 | --- | --- | --- |
 | 0 | 抽出 `TaskStore`：任务列表、`removeTask`/`retryTask`/`retryFailed`/`activeBulkRetry` 归其所有；provider 改为委托，可注入共享 store | `d70e87c` |
 | 2a | `task.provider` → `task.engine`（任务树创建时钉住，切换设置不影响已有任务）；任务行显示下载器徽标（子任务沿用父任务引擎，不重复显示） | `32b50cb` |
+| 1 | 抽出 `Transport` 接口；三个 provider 的叶子实现改为传输器（`fsaTransport`/`browserTransport`/`aria2Transport`），新增具体类 `FileTask` 委托执行，aria2 句柄进 `AttemptContext` | `9bce7ab` |
+| 3 | 热切换：设置变化只替换“当前默认下载器”，已有任务继续用原引擎；移除 `reload` 提示并更新三语言说明 | `823ffc6` |
 
 ### 顺序调整说明
 
@@ -26,7 +28,14 @@
 
 ### 下一步
 
-阶段 1：抽出 `Transport` 接口，把三个 provider 的 `doRun`/`doAbort`/`doInterrupt` 迁入，`FileTask` 具体化，运行时句柄进 `AttemptContext`。
+- 「用当前下载器重试」的显式改绑动作（需先给用户提示目标目录会变化）；
+- 混合列表的 UI 增强（按下载器筛选/分组）——目前仅数据层支持 + 任务行徽标。
+
+### 验证
+
+- `npm test`：18 个文件 / 136 个用例通过（新增 `file-task.test.ts`）；
+- `npm run typecheck`、`eslint`、`npm run build` 通过；
+- 浏览器端“热切换 + 徽标”的实机验证待 Violentmonkey MCP 重新授权后补做（当前连接断开）。
 
 ---
 
