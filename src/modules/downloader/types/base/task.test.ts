@@ -19,7 +19,7 @@ import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
 
 /** 测试用叶子任务：立即完成 */
 class FakeFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
     public runCalls = 0;
 
     protected async doRun(): Promise<void> {
@@ -91,7 +91,7 @@ function makeResourceTask(options?: {
         id: 'r1', type: 'post', name: null, meta: {}, source: {},
     };
     const task = new BaseResourceTask(null, resource, {
-        provider: 'fake',
+        engine: 'fake',
         features: (options?.features ?? []) as never,
         template: options?.template ?? '{Name}',
         expand,

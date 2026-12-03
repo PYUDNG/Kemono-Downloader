@@ -24,9 +24,9 @@ import type { Feature, ProviderType } from "./provider.js";
  */
 export interface ResourceTaskOptions {
     /**
-     * 当前provider的id
+     * 该任务树固定使用的下载器（引擎）标识
      */
-    provider: string;
+    engine: string;
 
     /**
      * 当前provider支持的features（决定容器级暂停等行为）
@@ -56,7 +56,7 @@ export interface ResourceTaskOptions {
 export abstract class BaseTask {
     public readonly id: string = uuid();
     public abstract readonly type: 'resource' | 'file';
-    public abstract readonly provider: string;
+    public abstract readonly engine: string;
 
     /**
      * 唯一可写的运行时状态
@@ -201,7 +201,7 @@ export abstract class BaseTask {
  */
 export abstract class BaseFileTask extends BaseTask {
     public readonly type = 'file' as const;
-    public abstract readonly provider: string;
+    public abstract readonly engine: string;
 
     public parent: Nullable<BaseResourceTask> = null;
     public subTasks: TaskLike[] = reactive([]);
@@ -487,7 +487,7 @@ export abstract class BaseFileTask extends BaseTask {
  */
 export class BaseResourceTask extends BaseTask {
     public readonly type = 'resource' as const;
-    public readonly provider: string;
+    public readonly engine: string;
     public readonly resource: Resource;
     public init: Promise<void> = Promise.resolve();
     public parent: Nullable<BaseResourceTask> = null;
@@ -517,7 +517,7 @@ export class BaseResourceTask extends BaseTask {
         this.parent = parent ?? null;
         this.resource = markRaw(resource);
         this.options = options;
-        this.provider = options.provider;
+        this.engine = options.engine;
 
         // 初始化：展开资源并构建子任务
         this.init = this.expandAndBuild();
@@ -708,7 +708,7 @@ export class BaseResourceTask extends BaseTask {
      */
     public pause(): PromiseOrRaw<unknown> {
         if (!this.options.features.includes('pause'))
-            throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider as ProviderType);
+            throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
 
         this.state.intent = 'pause';
         return Promise.allSettled(this.subTasks.map(subTask => Promise.resolve(subTask.pause())));
@@ -719,7 +719,7 @@ export class BaseResourceTask extends BaseTask {
      */
     public unpause(): PromiseOrRaw<unknown> {
         if (!this.options.features.includes('pause'))
-            throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider as ProviderType);
+            throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
 
         this.state.intent = 'none';
         return Promise.allSettled(this.subTasks.map(subTask => Promise.resolve(subTask.unpause())));

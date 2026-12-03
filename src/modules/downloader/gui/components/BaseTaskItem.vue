@@ -24,6 +24,12 @@ import PrimeEllipsisH from '~icons/prime/ellipsis-h'
 const { t } = useI18n();
 const storage = globalStorage.withKeys('downloader');
 const $common = i18nKeys.$downloader.$gui.$taskComponent.$common;
+const $providerOptions = i18nKeys.$downloader.$settings.$provider.$options;
+
+/**
+ * 任务行上的下载器徽标：任务在创建时钉住下载器，切换设置不会改变已有任务
+ */
+const engineLabel = computed(() => t(`${$providerOptions}.${task.engine}`));
 
 // props
 const { task, isSubtask = false, loading = false } = defineProps<{
@@ -234,11 +240,18 @@ function openMenu(e: Event): void {
             
             <!-- 中间文字区域 -->
             <div class="flex flex-col flex-1 px-3 py-2">
-                <div class="text-base">
+                <div class="text-base flex items-center gap-2">
                     <!-- 标题插槽 -->
                     <slot name="title" :task="task">
                         {{ task.name }}
                     </slot>
+                    <!-- 下载器徽标：子任务沿用父任务引擎，不重复显示 -->
+                    <span
+                        v-if="!isSubtask"
+                        class="shrink-0 rounded bg-surface-100 px-1.5 py-0.5 text-xs font-normal text-surface-600 dark:bg-surface-800 dark:text-surface-300"
+                    >
+                        {{ engineLabel }}
+                    </span>
                 </div>
                 <div class="text-sm text-surface-500 dark:text-surface-400 flex flex-row items-center">
                     <!-- 副标题插槽 -->

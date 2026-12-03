@@ -40,7 +40,7 @@ onModuleRegistered('downloader', () => {
  * 浏览器内置下载器实现：网络资源经GM_download下载，内存资源直接保存
  */
 export class BrowserFileTask extends BaseFileTask {
-    public provider: ProviderType = 'browser';
+    public engine: ProviderType = 'browser';
 
     /**
      * 用于终止任务的信号控制器
@@ -129,14 +129,14 @@ export class BrowserFileTask extends BaseFileTask {
      * browser下载方式不支持暂停功能
      */
     pause(): unknown {
-        throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider);
+        throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine);
     }
 
     /**
      * browser下载方式不支持暂停功能
      */
     unpause(): unknown {
-        throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider);
+        throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine);
     }
 }
 

@@ -128,7 +128,7 @@ storage.watch('concurrent', (_key, _oldVal, newVal, _remote) => queueFile.update
  * File System Access API实现：网络资源流式写入文件句柄，内存资源直接写入
  */
 export class FSAFileTask extends BaseFileTask {
-    public provider: ProviderType = 'fsa';
+    public engine: ProviderType = 'fsa';
 
     /**
      * 用于终止任务的信号控制器
@@ -332,14 +332,14 @@ export class FSAFileTask extends BaseFileTask {
      * fsa下载方式暂时不支持暂停功能（后续添加）
      */
     pause(): unknown {
-        throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider);
+        throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine);
     }
 
     /**
      * fsa下载方式暂时不支持暂停功能（后续添加）
      */
     unpause(): unknown {
-        throw new FeatureNotSupportedError('Unsupported feature: pause', this.provider);
+        throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine);
     }
 }
 

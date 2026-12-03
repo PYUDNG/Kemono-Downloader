@@ -194,7 +194,7 @@ watch(() => ({
  * Aria2 RPC实现：网络资源交由aria2服务端下载并轮询进度；内存资源回退到浏览器保存
  */
 export class Aria2FileTask extends BaseFileTask {
-    public provider: ProviderType = 'aria2';
+    public engine: ProviderType = 'aria2';
 
     private gid?: string;
     private emmiter = mitt<{

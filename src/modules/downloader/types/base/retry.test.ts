@@ -17,7 +17,7 @@ import type { DownloadTarget, ExpandFn } from '../model.js';
 const storage = globalStorage.withKeys('downloader');
 
 class FlakyFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
     public attempts = 0;
 
     constructor(parent: BaseResourceTask | null, target: DownloadTarget, private readonly failures: number) {
@@ -40,7 +40,7 @@ function makeTask(fileTaskFactory: (parent: BaseResourceTask, target: DownloadTa
         resource.files = [{ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }];
     };
     return new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-        provider: 'fake',
+        engine: 'fake',
         features: [],
         template: '{Name}',
         expand,
@@ -123,7 +123,7 @@ describe('retry policy', () => {
             resource.files = [{ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }];
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-            provider: 'fake',
+            engine: 'fake',
             features: [],
             template: '{Name}',
             expand,

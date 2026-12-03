@@ -24,7 +24,7 @@ import type { ProviderType } from './provider.js';
 const storage = globalStorage.withKeys('downloader');
 
 class FailFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
     public attempts = 0;
     protected async doRun(): Promise<void> {
         this.attempts++;
@@ -43,7 +43,7 @@ class NonRetryableFileTask extends FailFileTask {
 }
 
 class OkFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
     protected async doRun(): Promise<void> {}
     protected async doAbort(): Promise<void> {}
     pause(): void {}
@@ -54,7 +54,7 @@ let releaseSlow: () => void = () => {};
 let slowGate: Promise<void> = new Promise(resolve => { releaseSlow = resolve; });
 
 class SlowFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
     protected async doRun(): Promise<void> {
         await slowGate;
     }
@@ -67,7 +67,7 @@ class SlowFileTask extends BaseFileTask {
  * 首次立即失败，重试时挂起，直到被 interrupt 打断
  */
 class HangingRetryFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
     public attempts = 0;
     private gate = Promise.withResolvers<void>();
 
@@ -101,7 +101,7 @@ function makeTask(fileTaskFactory: (parent: BaseResourceTask, target: DownloadTa
         resource.files = [{ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }];
     };
     return new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-        provider: 'fake',
+        engine: 'fake',
         features: [],
         template: '{Name}',
         expand,
@@ -206,7 +206,7 @@ describe('bulk retry', () => {
             throw new Error('child expand failed');
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-            provider: 'fake',
+            engine: 'fake',
             features: [],
             template: '{Name}',
             expand,
@@ -251,7 +251,7 @@ describe('bulk retry', () => {
         };
         let failLeaf: FailFileTask | null = null;
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-            provider: 'fake',
+            engine: 'fake',
             features: [],
             template: '{Name}',
             expand,
@@ -301,7 +301,7 @@ describe('bulk retry', () => {
             ];
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-            provider: 'fake',
+            engine: 'fake',
             features: [],
             template: '{Name}',
             expand,
@@ -410,7 +410,7 @@ describe('bulk retry', () => {
             });
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
-            provider: 'fake',
+            engine: 'fake',
             features: [],
             template: '{Name}',
             expand,

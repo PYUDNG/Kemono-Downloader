@@ -239,9 +239,10 @@ interface TaskBase {
     id: string;
 
     /**
-     * 当前实现隶属于哪个provider实现
+     * 该任务固定使用的下载器（引擎）标识  
+     * 任务树创建时钉住，此后不随设置切换而改变
      */
-    provider: string;
+    engine: string;
 
     /**
      * 任务的人类可读名称  

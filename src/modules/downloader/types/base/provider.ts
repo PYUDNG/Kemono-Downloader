@@ -113,7 +113,7 @@ export function createResourceTask(
     options: ResourceTaskCreationOptions,
 ): BaseResourceTask {
     return new BaseResourceTask(null, options.resource, {
-        provider: provider.name,
+        engine: provider.name,
         features: (provider.constructor as typeof BaseDownloadProvider & { features: Feature[] }).features,
         template: options.template,
         expand: options.expand,

@@ -17,7 +17,7 @@ import { firstError } from './state.js';
 import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
 
 class OkFileTask extends BaseFileTask {
-    public provider = 'fake';
+    public engine = 'fake';
 
     protected async doRun(): Promise<void> {
         this.progress.total = 1;
@@ -57,7 +57,7 @@ function makeTask(options: {
     });
     const resource: Resource = { id: 'root', type: 'post', name: null, meta: {}, source: {} };
     return new BaseResourceTask(null, resource, {
-        provider: 'fake',
+        engine: 'fake',
         features: [],
         template: '{Name}',
         expand,
