@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | [`development-log.md`](./development-log.md) | ✅ 权威 | 开发留痕：按时间记录改动、根因、决策、验证与已知边界。**接手前先读这个** |
 | [`design/provider-features.md`](./design/provider-features.md) | ✅ 有效 | provider 能力（features）兼容性设计：`pause`、`abortFiles` 等如何声明与展示 |
+| [`design/provider-decoupling.md`](./design/provider-decoupling.md) | 🚧 实施中 | 任务与 provider 解耦：混合任务列表、引擎钉住策略、下载器热切换的分阶段方案 |
 | [`history/DOWNLOADER_STATE_AND_RETRY_ANALYSIS.md`](./history/DOWNLOADER_STATE_AND_RETRY_ANALYSIS.md) | 🗄 历史 | 改造前的状态/响应式/重试机制分析（含问题分级与验收标准），基线 `12a3656` |
 | [`history/UI_RETRY_ARCHITECTURE_PROPOSAL.md`](./history/UI_RETRY_ARCHITECTURE_PROPOSAL.md) | 🗄 历史 | 第一版架构方案（未读分析报告时独立完成） |
 | [`history/UI_RETRY_ARCHITECTURE_REVIEW.md`](./history/UI_RETRY_ARCHITECTURE_REVIEW.md) | 🗄 历史 | 对上述方案的逐行评审与细化 |
