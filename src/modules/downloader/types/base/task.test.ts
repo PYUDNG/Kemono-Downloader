@@ -119,6 +119,37 @@ describe('BaseResourceTask', () => {
         expect(task.progress.total).toBe(1);
     });
 
+    it('引擎不支持 textContent 时过滤文字内容文件，{P} 从 1 开始', async () => {
+        const { task } = makeResourceTask({
+            template: '{P}_{Name}',
+            features: [],
+            files: [
+                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
+                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
+            ],
+        });
+        await task.init;
+
+        expect(task.subTasks).toHaveLength(1);
+        expect((task.subTasks[0] as BaseFileTask).target.path).toBe('1_a.jpg');
+    });
+
+    it('引擎支持 textContent 时保留文字内容文件，附件从 2 开始编号', async () => {
+        const { task } = makeResourceTask({
+            template: '{P}_{Name}',
+            features: ['textContent'],
+            files: [
+                { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
+                { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
+            ],
+        });
+        await task.init;
+
+        expect(task.subTasks).toHaveLength(2);
+        expect((task.subTasks[0] as BaseFileTask).target.path).toBe('1_content.txt');
+        expect((task.subTasks[1] as BaseFileTask).target.path).toBe('2_a.jpg');
+    });
+
     it('run递归执行子任务并聚合进度与状态', async () => {
         const { task } = makeResourceTask({ files: [
             { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },

@@ -638,9 +638,14 @@ export class BaseResourceTask extends BaseTask {
             this.name = this.resource.name ?? null;
 
             // 构建文件子任务
+            // 站点适配器按全局设置插入了「文字内容」文件（kind='save'），
+            // 但当前引擎可能不支持该能力（例如 aria2）：按引擎能力过滤，避免白占编号
+            const files = (this.resource.files ?? []).filter(file =>
+                file.kind !== 'save' || this.options.features.includes('textContent'),
+            );
             const metaChain = this.metaChain();
             const nextTasks: TaskLike[] = [];
-            this.resource.files?.forEach((file, i) => {
+            files.forEach((file, i) => {
                 nextTasks.push(this.options.fileTaskFactory(
                     this,
                     buildDownloadTarget(file, metaChain, i + 1, this.options.template),
