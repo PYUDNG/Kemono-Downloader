@@ -9,7 +9,9 @@ import AppTaskDetail from './gui/app-taskdetail.vue';
 import { computed, markRaw, reactive, watch } from "vue";
 import FilenameHelpComp from "./gui/setting-help/Filename.vue";
 import ProviderHelpComp from "./gui/setting-help/Provider.vue";
-import { BaseDownloadProvider, Feature } from "./types/base/provider.js";
+import { BaseDownloadProvider } from "./types/base/provider.js";
+import { featureSupported } from "./types/base/capabilities.js";
+import type { Feature } from "./types/base/capabilities.js";
 import type { ProviderType } from "./types/base/provider.js";
 import { TaskStore } from "./types/base/task-store.js";
 import { DisabledGUI } from "../settings/types.js";
@@ -172,7 +174,7 @@ registerModule({
         disabled: (function() {
             const provider = makeStorageRef('provider', storage);
             return computed(() => 
-                providers[provider.value as ProviderType].features.includes('abortFiles') ?
+                featureSupported(providers[provider.value as ProviderType].capabilities, 'abortFiles') ?
                     false :
                     ({
                         text: t($settings.$featureNotSupported, {
@@ -298,7 +300,7 @@ function featureRelatedDisabled(
     return computed<boolean | DisabledGUI>(() => {
         const provider = currentProvider.value as ProviderType;
         const entry = gui(provider);
-        return providers[provider].features.includes(feature) ?
+        return featureSupported(providers[provider].capabilities, feature) ?
             false :
             ({
                 text: entry?.text ??

@@ -76,7 +76,7 @@ function makeResourceTask(options?: {
     children?: Resource['children'];
     expand?: ExpandFn;
     template?: string;
-    features?: string[];
+    capabilities?: string[];
     fileTaskFactory?: (parent: BaseResourceTask, target: DownloadTarget) => BaseFileTask;
 }) {
     const expand = options?.expand ?? vi.fn(async (resource: Resource) => {
@@ -92,7 +92,7 @@ function makeResourceTask(options?: {
     };
     const task = new BaseResourceTask(null, resource, {
         engine: 'fake',
-        features: (options?.features ?? []) as never,
+        capabilities: (options?.capabilities ?? ['download', 'save']) as never,
         template: options?.template ?? '{Name}',
         expand,
         fileTaskFactory: options?.fileTaskFactory ?? ((parent, target) => new FakeFileTask(parent, target)),
@@ -122,7 +122,7 @@ describe('BaseResourceTask', () => {
     it('引擎不支持 textContent 时过滤文字内容文件，{P} 从 1 开始', async () => {
         const { task } = makeResourceTask({
             template: '{P}_{Name}',
-            features: [],
+            capabilities: ['download'],
             files: [
                 { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
                 { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
@@ -137,7 +137,7 @@ describe('BaseResourceTask', () => {
     it('引擎支持 textContent 时保留文字内容文件，附件从 2 开始编号', async () => {
         const { task } = makeResourceTask({
             template: '{P}_{Name}',
-            features: ['textContent'],
+            capabilities: ['download', 'save'],
             files: [
                 { kind: 'save', name: 'content.txt', path: '__internal_content__', data: 'hello' },
                 { kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' },
@@ -223,13 +223,13 @@ describe('BaseResourceTask', () => {
     });
 
     it('pause在不支持pause feature时抛出FeatureNotSupportedError', async () => {
-        const { task } = makeResourceTask({ features: [] });
+        const { task } = makeResourceTask({ capabilities: [] });
         await task.init;
         expect(() => task.pause()).toThrow('Feature not supported');
     });
 
     it('pause在支持pause feature时转发给子任务并置为paused', async () => {
-        const { task } = makeResourceTask({ features: ['pause'] });
+        const { task } = makeResourceTask({ capabilities: ['download', 'pause'] });
         await task.init;
         await task.pause();
         expect(task.progress.status).toBe('paused');

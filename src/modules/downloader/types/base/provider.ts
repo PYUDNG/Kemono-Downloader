@@ -2,17 +2,23 @@ import type { DownloadTarget, ExpandFn, Resource, TaskLike } from "../model.js";
 import { BaseFileTask, BaseResourceTask } from "./task.js";
 import type { BulkRetryHandle } from "./task-store.js";
 import { TaskStore } from "./task-store.js";
+import type { EngineCapability } from "./capabilities.js";
 import type { PromiseOrRaw } from "@/utils/main.js";
 
 export type { BulkCounts, BulkRetryHandle, BulkRetryReport } from "./task-store.js";
 
-export const features = [
-    'pause',
-    'abortFiles',
-    'concurrent',
-    'textContent',
-] as const;
-export type Feature = typeof features[number];
+/**
+ * 引擎能力与 UI 功能的定义统一在 capabilities.ts：
+ * - 能力（primitive）用于候选匹配与设置项派生的唯一来源
+ * - 功能（feature）只用于设置界面与文案
+ */
+export {
+    capabilitiesToFeatures,
+    features,
+    FEATURE_CAPABILITY,
+    featureSupported,
+} from "./capabilities.js";
+export type { EngineCapability, Feature } from "./capabilities.js";
 
 // 注意：这里使用 typeof import() 但不实际导入，以避免循环引用
 export type ProviderType = keyof typeof import('../../providers/main.js');
@@ -114,7 +120,7 @@ export function createResourceTask(
 ): BaseResourceTask {
     return new BaseResourceTask(null, options.resource, {
         engine: provider.name,
-        features: (provider.constructor as typeof BaseDownloadProvider & { features: Feature[] }).features,
+        capabilities: (provider.constructor as typeof BaseDownloadProvider & { capabilities: readonly EngineCapability[] }).capabilities,
         template: options.template,
         expand: options.expand,
         fileTaskFactory: options.fileTaskFactory,

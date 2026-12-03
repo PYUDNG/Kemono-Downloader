@@ -58,7 +58,7 @@ function makeTask(options: {
     const resource: Resource = { id: 'root', type: 'post', name: null, meta: {}, source: {} };
     return new BaseResourceTask(null, resource, {
         engine: 'fake',
-        features: [],
+        capabilities: ['download'],
         template: '{Name}',
         expand,
         fileTaskFactory: options.fileTaskFactory ?? ((parent, target) => new OkFileTask(parent, target)),

@@ -102,7 +102,7 @@ function makeTask(fileTaskFactory: (parent: BaseResourceTask, target: DownloadTa
     };
     return new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
         engine: 'fake',
-        features: [],
+        capabilities: ['download'],
         template: '{Name}',
         expand,
         fileTaskFactory,
@@ -207,7 +207,7 @@ describe('bulk retry', () => {
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
             engine: 'fake',
-            features: [],
+            capabilities: ['download'],
             template: '{Name}',
             expand,
             fileTaskFactory: (parent, target) => new FailFileTask(parent, target),
@@ -252,7 +252,7 @@ describe('bulk retry', () => {
         let failLeaf: FailFileTask | null = null;
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
             engine: 'fake',
-            features: [],
+            capabilities: ['download'],
             template: '{Name}',
             expand,
             fileTaskFactory: (parent, target) => {
@@ -302,7 +302,7 @@ describe('bulk retry', () => {
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
             engine: 'fake',
-            features: [],
+            capabilities: ['download'],
             template: '{Name}',
             expand,
             fileTaskFactory: (parent, target) =>
@@ -411,7 +411,7 @@ describe('bulk retry', () => {
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
             engine: 'fake',
-            features: [],
+            capabilities: ['download'],
             template: '{Name}',
             expand,
             fileTaskFactory: (parent, target) => new FailFileTask(parent, target),

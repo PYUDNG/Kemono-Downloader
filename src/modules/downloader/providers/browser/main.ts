@@ -1,6 +1,6 @@
 import { download, Queue, saveAs } from "@/utils/main.js";
 import { BaseResourceTask, FileTask } from "../../types/base/task.js";
-import { BaseDownloadProvider, createResourceTask, Feature } from "../../types/base/provider.js";
+import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
 import { globalStorage } from "@/storage.js";
 import type { ExpandFn, Resource } from "../../types/model.js";
@@ -41,7 +41,7 @@ onModuleRegistered('downloader', () => {
  */
 export const browserTransport: Transport = {
     id: 'browser',
-    capabilities: ['concurrent', 'textContent'],
+    capabilities: ['download', 'save', 'concurrency'],
 
     /**
      * 一次传输：内存资源直接保存，网络资源经队列下载
@@ -119,7 +119,7 @@ export const browserTransport: Transport = {
 
 export default class BrowserDownloadProvider extends BaseDownloadProvider {
     public name: ProviderType = 'browser';
-    static features: Feature[] = ['concurrent', 'textContent'];
+    static capabilities = browserTransport.capabilities;
 
     /**
      * 下载一个资源

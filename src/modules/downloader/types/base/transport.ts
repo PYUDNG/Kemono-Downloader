@@ -1,4 +1,4 @@
-import type { Feature } from './provider.js';
+import type { EngineCapability } from './capabilities.js';
 import type { BaseFileTask } from './task.js';
 
 /**
@@ -22,8 +22,8 @@ export interface Transport {
     /** 引擎标识（与 provider 设置项同值） */
     readonly id: string;
 
-    /** 该引擎支持的能力（决定暂停/删除文件等动作是否可用） */
-    readonly capabilities: readonly Feature[];
+    /** 该引擎支持的能力（决定候选是否可下载、设置项是否可用） */
+    readonly capabilities: readonly EngineCapability[];
 
     /**
      * 执行一次传输；失败必须 throw，由 {@link BaseFileTask.runLoop} 统一分类/落态  

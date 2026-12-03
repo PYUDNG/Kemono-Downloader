@@ -1,6 +1,6 @@
 import { debounce, logger as globalLogger, Nullable, saveAs, toast } from "@/utils/main.js";
 import { BaseResourceTask, FileTask } from "../../types/base/task.js";
-import { BaseDownloadProvider, createResourceTask, Feature } from "../../types/base/provider.js";
+import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport, AttemptContext } from "../../types/base/transport.js";
 import { globalStorage, makeStorageRef } from "@/storage.js";
 import { onModuleRegistered, registerGroup, registerItem } from "@/modules/settings/main.js";
@@ -196,7 +196,7 @@ watch(() => ({
  */
 export const aria2Transport: Transport = {
     id: 'aria2',
-    capabilities: ['pause'],
+    capabilities: ['download', 'pause'],
 
     /**
      * 一次传输：创建 aria2 任务并轮询到终态
@@ -431,7 +431,7 @@ function getAria2Handle(ctx: AttemptContext): Aria2Handle {
 
 export default class Aria2DownloadProvider extends BaseDownloadProvider {
     public name: ProviderType = 'aria2';
-    static features: Feature[] = ['pause'];
+    static capabilities = aria2Transport.capabilities;
 
     /**
      * 下载一个资源

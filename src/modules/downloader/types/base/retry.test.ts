@@ -41,7 +41,7 @@ function makeTask(fileTaskFactory: (parent: BaseResourceTask, target: DownloadTa
     };
     return new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
         engine: 'fake',
-        features: [],
+        capabilities: ['download'],
         template: '{Name}',
         expand,
         fileTaskFactory,
@@ -124,7 +124,7 @@ describe('retry policy', () => {
         };
         const task = new BaseResourceTask(null, { id: 'root', type: 'post', name: null, meta: {}, source: {} }, {
             engine: 'fake',
-            features: [],
+            capabilities: ['download'],
             template: '{Name}',
             expand,
             fileTaskFactory: (parent, target) => new FlakyFileTask(parent, target, 0),

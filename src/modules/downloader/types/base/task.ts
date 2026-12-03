@@ -18,7 +18,8 @@ import type {
     TaskLike,
     TaskRuntimeState,
 } from "../model.js";
-import type { Feature, ProviderType } from "./provider.js";
+import type { ProviderType } from "./provider.js";
+import type { EngineCapability } from "./capabilities.js";
 
 /**
  * 资源任务构造选项
@@ -30,9 +31,9 @@ export interface ResourceTaskOptions {
     engine: string;
 
     /**
-     * 当前provider支持的features（决定容器级暂停等行为）
+     * 当前引擎支持的能力（决定候选过滤、容器级暂停等行为）
      */
-    features: Feature[];
+    capabilities: readonly EngineCapability[];
 
     /**
      * 文件名模板（已按"站点专属优先于通用"解析）
@@ -638,10 +639,10 @@ export class BaseResourceTask extends BaseTask {
             this.name = this.resource.name ?? null;
 
             // 构建文件子任务
-            // 站点适配器按全局设置插入了「文字内容」文件（kind='save'），
-            // 但当前引擎可能不支持该能力（例如 aria2）：按引擎能力过滤，避免白占编号
+            // 只保留引擎具备对应写入能力（download / save）的候选；
+            // 例如 aria2 未声明 save，站点按全局设置插入的文字内容文件会被过滤，不再占用编号
             const files = (this.resource.files ?? []).filter(file =>
-                file.kind !== 'save' || this.options.features.includes('textContent'),
+                this.options.capabilities.includes(file.kind),
             );
             const metaChain = this.metaChain();
             const nextTasks: TaskLike[] = [];
@@ -763,7 +764,7 @@ export class BaseResourceTask extends BaseTask {
      * 仅当当前provider支持`pause`feature时有效，否则抛出{@link FeatureNotSupportedError}
      */
     public pause(): PromiseOrRaw<unknown> {
-        if (!this.options.features.includes('pause'))
+        if (!this.options.capabilities.includes('pause'))
             throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
 
         this.state.intent = 'pause';
@@ -774,7 +775,7 @@ export class BaseResourceTask extends BaseTask {
      * 取消暂停任务
      */
     public unpause(): PromiseOrRaw<unknown> {
-        if (!this.options.features.includes('pause'))
+        if (!this.options.capabilities.includes('pause'))
             throw new FeatureNotSupportedError('Unsupported feature: pause', this.engine as ProviderType);
 
         this.state.intent = 'none';

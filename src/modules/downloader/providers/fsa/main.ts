@@ -2,7 +2,7 @@ import { logger as globalLogger, Queue, requestBufferInfo, toast } from "@/utils
 import { TransportError } from "@/utils/types/errors.js";
 import { BaseResourceTask, FileTask } from "../../types/base/task.js";
 import type { BaseFileTask } from "../../types/base/task.js";
-import { BaseDownloadProvider, createResourceTask, Feature } from "../../types/base/provider.js";
+import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
 import { globalStorage } from "@/storage";
 import { ensurePermission, getDirectoryHandleRecursive, getDownloadDirectoryHandle, getFileHandleRecursive, requestNewHandle, streamDownloadToFileHandle, watchDirChange } from "./utils";
@@ -130,7 +130,7 @@ storage.watch('concurrent', (_key, _oldVal, newVal, _remote) => queueFile.update
  */
 export const fsaTransport: Transport = {
     id: 'fsa',
-    capabilities: ['abortFiles', 'concurrent', 'textContent'],
+    capabilities: ['download', 'save', 'delete', 'concurrency'],
 
     /**
      * 一次传输：获取句柄、检查权限、流式写入
@@ -317,7 +317,7 @@ async function deleteDownloadedFile(task: BaseFileTask): Promise<void> {
 
 export default class FSADownloadProvider extends BaseDownloadProvider {
     public name: ProviderType = 'fsa';
-    static features: Feature[] = ['abortFiles', 'concurrent', 'textContent'];
+    static capabilities = fsaTransport.capabilities;
 
     /**
      * 下载一个资源
