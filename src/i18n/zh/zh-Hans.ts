@@ -173,6 +173,7 @@ export default {
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳过 {count} 项（当前下载器不支持）',
                     "engine-tooltip": '此任务使用的下载器',
+                    "rebind-unsupported": '{provider} 无法处理这个文件（不支持保存文字内容一类的本地数据），已取消改绑',
                     "error-reason-mixed": '{label} 等 {count} 类错误',
                     errors: {
                         network: '网络连接中断',

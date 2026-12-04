@@ -17,6 +17,7 @@ vi.mock('@/styling.js', () => ({
 import { FileTask } from './task.js';
 import type { BaseFileTask } from './task.js';
 import type { AttemptContext, Transport } from './transport.js';
+import type { EngineCapability } from './capabilities.js';
 import { FeatureNotSupportedError } from './error.js';
 import type { DownloadTarget } from '../model.js';
 
@@ -29,7 +30,7 @@ const target: DownloadTarget = {
 /** 立即完成的传输器 */
 class OkTransport implements Transport {
     public readonly id: string = 'fake';
-    public readonly capabilities = [];
+    public readonly capabilities: readonly EngineCapability[] = ['download', 'save'];
     public runs = 0;
     public aborts: boolean[] = [];
 
@@ -117,11 +118,29 @@ describe('FileTask（传输器委托）', () => {
 
         expect(task.engine).toBe('fake');
 
-        await task.rebind(second);
+        expect(await task.rebind(second)).toBe(true);
 
         expect(task.engine).toBe('other');
         expect(second.runs).toBe(1);
         expect(first.runs).toBe(0);
         expect(task.progress.status).toBe('complete');
+    });
+
+    it('目标引擎不支持该写入通道时拒绝改绑（如 aria2 保存文字内容）', async () => {
+        // target.kind === 'save'，而目标传输器只有 download 能力
+        const downloadOnly: Transport = {
+            id: 'download-only',
+            capabilities: ['download'],
+            async run() {
+                throw new Error('should not run');
+            },
+            async abort() {},
+        };
+        const task = new FileTask(null, target, new OkTransport());
+
+        expect(await task.rebind(downloadOnly)).toBe(false);
+        // 引擎没变、也没有真的去跑
+        expect(task.engine).toBe('fake');
+        expect(task.progress.status).not.toBe('complete');
     });
 });

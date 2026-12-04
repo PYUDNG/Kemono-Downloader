@@ -64,6 +64,20 @@ await run()
 
 **验证**：`npm test` 23 个文件 / 176 用例通过（新增 `utils/helpers/menu.test.ts` 5 例、`hasRetryableTargets` 5 例）；typecheck / eslint / build 通过。实机安装待补（见下方「验证」里的说明）。
 
+### 改绑前的通道校验（2026-12-04，用户实测反馈）
+
+**问题**：文件级改绑只判断“引擎不同”，没判断“目标引擎能不能做这个文件”。用户把 fsa 下好的 `content.txt` 用「用当前下载器重新下载」改绑到 aria2 后，aria2 传输器里那段“内存资源回退到浏览器保存”的兜底被命中，于是 **aria2 引擎下用浏览器把 txt 下载了**——既违反能力表（aria2 没有 `save`），也让用户以为 aria2 支持了。
+
+**改法**（三层，任何一层单独都能挡住）：
+
+1. `canRebindWith(task, capabilities)`（`types/base/task.ts`）：文件任务要求目标引擎支持 `target.kind`；资源任务恒可（文件列表会按新能力重新解析，不支持的项本来就不会生成子任务）；
+2. `FileTask.rebind` / `BaseResourceTask.rebind` 改为返回 `boolean`：文件任务在 `rebind` 内部再校验一次，不通过就不换引擎、不启动；`rebindTask` 返回 `RebindOutcome`（`done` / `same-engine` / `unsupported` / `unknown-engine`）；
+3. 菜单在**弹确认框之前**校验：不支持直接 toast「{引擎} 无法处理这个文件…已取消改绑」（`$rebindUnsupported`，三语言），不再让用户白确认一次。
+
+**同时删掉 aria2 的浏览器保存兜底**：那才是“不该发生的事悄悄发生”的根源。现在 aria2 收到 `save` 目标会明确抛 `unsupported`（不可重试），能力表因此不再是谎言。
+
+**验证**：`npm test` 23 文件 / 179 用例（新增：文件任务改绑被拒、`canRebindWith` 两种任务类型）；typecheck / eslint / build 通过；实机（Pawchive，当前引擎 aria2）正常下载完成 1 项，证明移除兜底没有影响 `download` 路径。toast 分支的实机复测需要“fsa 建的任务 + 当前引擎 aria2”这一组合，待用户按原步骤复跑确认。
+
 ### 候选 variants 模型（阶段 7）
 
 **问题**：阶段 5 只是把偏好“传进去”，选择动作仍在适配器里（`formatContentText`/`formatContentHTML` 二选一、`fullFile` 内部决定缩略图还是原图）。适配器仍然知道偏好，因此仍可能按偏好裁剪产出（如 `textContent='none'` 时不产生 content 候选），策略层的判定沦为兜底。
@@ -117,7 +131,7 @@ interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: 
 
 ### 验证
 
-- `npm test`：23 个文件 / 176 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`、`task-rebind.test.ts`、`gui/utils.test.ts`、`utils/helpers/menu.test.ts`，以及 `tests/helpers/candidates.ts`）；
+- `npm test`：23 个文件 / 179 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`、`task-rebind.test.ts`、`gui/utils.test.ts`、`utils/helpers/menu.test.ts`，以及 `tests/helpers/candidates.ts`）；
 - `npm run typecheck`、`eslint`、`npm run build` 通过；
 - 实机（aria2）：合成请求 `content + attachment + cover` → 子任务为 `1_a.jpg`、`2_cover.png`，文字内容被能力过滤；测试任务已清理。
 - 脚本已写入 Violentmonkey（id 327）并在页面确认加载（5 个 Shadow 宿主）。

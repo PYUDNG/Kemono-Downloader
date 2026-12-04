@@ -172,6 +172,7 @@ export default {
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳過 {count} 項（目前下載器不支援）',
                     "engine-tooltip": '此任務使用的下載器',
+                    "rebind-unsupported": '{provider} 無法處理這個檔案（不支援儲存文字內容一類的本機資料），已取消改綁',
                     "error-reason-mixed": '{label} 等 {count} 類錯誤',
                     errors: {
                         network: '網路連線中斷',

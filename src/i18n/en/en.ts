@@ -173,6 +173,7 @@ export default {
                     "error-summary-with-reason": '{summary} ({reason})',
                     "dropped-by-engine": 'Skipped {count} item(s) — not supported by the current downloader',
                     "engine-tooltip": 'Downloader used by this task',
+                    "rebind-unsupported": '{provider} cannot handle this file (it cannot save in-memory data such as post text), so the rebind was cancelled',
                     "error-reason-mixed": '{label} and {count} error types total',
                     errors: {
                         network: 'Network connection lost',

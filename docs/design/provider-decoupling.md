@@ -169,10 +169,10 @@ resolveFiles(candidates, capabilities, preferences?)
 
 | 对象 | 做了什么 | 展开是否重来 |
 | --- | --- | --- |
-| 文件任务 | `FileTask.rebind` 换传输器 + `restart(false)` | — |
+| 文件任务 | `FileTask.rebind` 换传输器 + `restart(false)`；**先校验目标引擎支持该文件的写入通道**，否则拒绝（`canRebindWith`），GUI 直接 toast 说明 | — |
 | 资源任务 | `abort(false)` → `applyTransportRecursively`（换 `engine`/`capabilities`/叶子工厂，递归子资源）→ 按新能力重建本层文件任务 → `reset()` → `run()` | **不重来**：资源仍在内存里；只有展开失败过的子资源会自己重展（与「重新下载」同一规则） |
 
-因为能力参与“要哪些文件”，改绑会重算文件列表，所以 `{P}` 编号与文件数量可能变化（切到支持 `save` 的引擎会多出 `content.txt`），这一点写进了确认框文案。
+因为能力参与“要哪些文件”，改绑会重算文件列表，所以 `{P}` 编号与文件数量可能变化（切到支持 `save` 的引擎会多出 `content.txt`），这一点写进了确认框文案。文件任务反向不行：目标引擎不支持它的写入通道时**拒绝改绑并提示**，而不是偷偷换一条通道做完（aria2 曾经有个“内存数据回退浏览器保存”的兜底，已删除）。
 
 ## 9. 风险与回滚
 

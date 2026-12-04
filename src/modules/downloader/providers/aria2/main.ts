@@ -1,4 +1,4 @@
-import { debounce, logger as globalLogger, Nullable, saveAs, toast } from "@/utils/main.js";
+import { debounce, logger as globalLogger, Nullable, toast } from "@/utils/main.js";
 import { BaseResourceTask, createFileTaskFactory } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport, AttemptContext } from "../../types/base/transport.js";
@@ -208,15 +208,10 @@ export const aria2Transport: Transport = {
         handle.interruptRequested = false;
         task.markOngoing();
 
-        // 内存资源（如文字内容）：aria2无法保存本地数据，回退到浏览器保存
+        // aria2 无法保存内存数据（能力表里没有 `save`）：创建候选与改绑都会在进入这里之前拦下，
+        // 万一漏过来就明确失败，而不是偷偷换成浏览器保存
         if (task.target.kind === 'save') {
-            task.progress.total = 1;
-            task.progress.finished = 0;
-
-            await saveAs(task.target.data!, task.target.path);
-
-            if (!task.aborted) task.progress.finished = 1;
-            return;
+            throw new TransportError('unsupported', 'Aria2 cannot save in-memory data', { retryable: false });
         }
 
         if (!aria2) {

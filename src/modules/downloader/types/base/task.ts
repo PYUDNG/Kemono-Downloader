@@ -496,6 +496,17 @@ export abstract class BaseFileTask extends BaseTask {
 }
 
 /**
+ * 该任务能否改用“具备这些能力”的引擎重下  
+ * - 文件任务：必须是该引擎支持的写入通道（`save` 引擎不支持就改绑不过去）
+ * - 资源任务：恒可——文件列表会按新能力重新解析，不支持的项本来就不会生成为子任务
+ * @param task 目标任务
+ * @param capabilities 目标引擎的能力
+ */
+export function canRebindWith(task: TaskLike, capabilities: readonly EngineCapability[]): boolean {
+    return task.type === 'resource' || capabilities.includes(task.target.kind);
+}
+
+/**
  * 为某个传输器构造叶子任务工厂  
  * provider 创建任务、任务改绑引擎都走这里，保证“工厂与传输器”不会配错
  * @param transport 叶子任务使用的传输器
@@ -544,9 +555,12 @@ export class FileTask extends BaseFileTask {
      * 重新钉住引擎（“用当前下载器重试”）  
      * 中断旧引擎的在途尝试、丢弃它的运行时句柄，然后从头用新引擎下载
      * @param transport 新引擎的传输器
+     * @returns 是否执行了改绑；目标引擎不支持该文件的写入通道时返回 `false`
      */
-    public async rebind(transport: Transport): Promise<void> {
-        if (this.transport === transport) return;
+    public async rebind(transport: Transport): Promise<boolean> {
+        if (this.transport === transport) return false;
+        // 目标引擎必须能处理这个写入通道，否则（如 aria2 保存文字内容）不允许改绑
+        if (!canRebindWith(this, transport.capabilities)) return false;
 
         // 先停掉旧引擎的在途传输，避免它继续写文件
         this.interrupt();
@@ -560,6 +574,7 @@ export class FileTask extends BaseFileTask {
         this.ctx.deleteFiles = false;
 
         await this.restart(false);
+        return true;
     }
 
     public pause(): PromiseOrRaw<unknown> {
@@ -764,9 +779,10 @@ export class BaseResourceTask extends BaseTask {
      * - 引擎能力变化会影响“要哪些文件”，因此本层文件任务按新能力重算、全部重下；
      * - 已经下载的旧文件不删除（`abort(false)`），它们仍在旧引擎的目的地里
      * @param transport 新引擎的传输器
+     * @returns 是否执行了改绑（引擎相同则返回 `false`）
      */
-    public async rebind(transport: Transport): Promise<void> {
-        if (this.options.engine === transport.id) return;
+    public async rebind(transport: Transport): Promise<boolean> {
+        if (this.options.engine === transport.id) return false;
 
         this.interrupt();
         // 先用旧传输器级联清理在途传输；不删文件
@@ -779,6 +795,7 @@ export class BaseResourceTask extends BaseTask {
         this.reset();
 
         await this.run();
+        return true;
     }
 
     /**

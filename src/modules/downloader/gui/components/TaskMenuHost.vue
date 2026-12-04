@@ -14,7 +14,8 @@ import { STATUS_VIEW } from '../status-view.js';
 import { requestTaskConfirm } from '../task-confirm.js';
 import { taskMenu, type TaskMenuHost } from '../task-menu.js';
 import { canRebind as canRebindTask, providerInjectionKey } from '../utils.js';
-import { currentEngine, rebindTask } from '../../engine.js';
+import { currentEngine, getTransport, rebindTask } from '../../engine.js';
+import { canRebindWith } from '../../types/base/task.js';
 import RefreshIcon from '~icons/prime/refresh'
 import TrashIcon from '~icons/prime/trash'
 import PrimeCopy from '~icons/prime/copy'
@@ -25,6 +26,7 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const $common = i18nKeys.$downloader.$gui.$taskComponent.$common;
+const $providerOptions = i18nKeys.$downloader.$settings.$provider.$options;
 const provider = inject(providerInjectionKey)!;
 const storage = globalStorage.withKeys('downloader');
 
@@ -63,6 +65,23 @@ function run(action: () => Promise<unknown> | unknown): void {
 function requestConfirm(action: 'restart' | 'remove' | 'rebind'): void {
     if (!task.value) return;
     const current = task.value;
+
+    // 改绑前先确认目标引擎能处理这个文件：做不到就直接告诉用户，不必再走确认框
+    if (action === 'rebind') {
+        const engine = currentEngine.value;
+        const capabilities = getTransport(engine)?.capabilities ?? [];
+        if (!canRebindWith(current, capabilities)) {
+            toast({
+                severity: 'warn',
+                summary: t($common.$rebindUnsupported, {
+                    provider: t(`${ $providerOptions }.${ engine }`),
+                }),
+                life: 4500,
+            });
+            return;
+        }
+    }
+
     requestTaskConfirm({
         action,
         task: current,

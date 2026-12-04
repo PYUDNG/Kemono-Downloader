@@ -15,12 +15,12 @@ vi.mock('@/styling.js', () => ({
 // #endregion
 
 import { globalStorage } from '@/storage.js';
-import { BaseResourceTask, FileTask } from './task.js';
+import { BaseResourceTask, FileTask, canRebindWith } from './task.js';
 import { singleCandidate } from '../../policy.js';
 import type { BaseFileTask } from './task.js';
 import type { AttemptContext, Transport } from './transport.js';
 import type { EngineCapability } from './capabilities.js';
-import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
+import type { DownloadTarget, ExpandFn, Resource, TaskLike } from '../model.js';
 
 const storage = globalStorage.withKeys('downloader');
 
@@ -180,9 +180,27 @@ describe('BaseResourceTask.rebind（容器级改绑）', () => {
         await task.init;
 
         const before = task.subTasks[0];
-        await task.rebind(aria2Like);
+        expect(await task.rebind(aria2Like)).toBe(false);
 
         expect(task.subTasks[0]).toBe(before);
         expect(expandCalls.count).toBe(1);
+    });
+});
+
+describe('canRebindWith（改绑前的通道校验）', () => {
+    it('文件任务要求目标引擎支持该写入通道', () => {
+        const saveFile = { type: 'file', target: { kind: 'save' } } as unknown as TaskLike;
+        const downloadFile = { type: 'file', target: { kind: 'download' } } as unknown as TaskLike;
+
+        expect(canRebindWith(saveFile, ['download', 'save'])).toBe(true);
+        // aria2：只有 download，没有 save
+        expect(canRebindWith(saveFile, ['download'])).toBe(false);
+        expect(canRebindWith(downloadFile, ['download'])).toBe(true);
+    });
+
+    it('资源任务恒可改绑（文件列表会按新能力重算）', () => {
+        const resource = { type: 'resource' } as unknown as TaskLike;
+        expect(canRebindWith(resource, ['download'])).toBe(true);
+        expect(canRebindWith(resource, [])).toBe(true);
     });
 });
