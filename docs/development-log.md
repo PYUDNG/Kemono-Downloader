@@ -52,6 +52,18 @@ await run()
 
 **徽标规则**：根任务恒显示；子任务只在 `engine !== parent.engine`（即被单独改绑过）时显示，避免正常子树每行重复标注；徽标带悬停说明「此任务使用的下载器」。
 
+### 脚本菜单按需显示（2026-12-04）
+
+「一键重试」原本常驻脚本菜单，即使没有任何失败任务也在，点了才弹一句“没有失败任务”。现在改为：**没有可重试的失败单元时根本不注册这个菜单项**（自然也就从菜单里消失）。
+
+- `registerLocalizedMenuCommand` 新增可选 `visible` 访问器：脚本菜单没有“禁用”能力，所以用注册/注销实现；内部 `watch` 该访问器读取的响应式状态自动切换；
+- 语言切换的“整体重注册”循环会跳过隐藏项，菜单顺序保持不变；
+- 判定口径与 `retryFailed` 一致（新增 `TaskStore.hasRetryableTargets()`，经 provider 暴露）：失败项**全都不可重试**时也不显示——否则菜单项会出现、点了却什么都做不了；
+- 菜单处理器里保留一次同样的校验，覆盖“菜单已打开、失败项刚好被重试完”的竞态；
+- 可见性访问器抛错时按“可见”处理，避免一个坏判断把菜单项永久藏起来。
+
+**验证**：`npm test` 23 个文件 / 176 用例通过（新增 `utils/helpers/menu.test.ts` 5 例、`hasRetryableTargets` 5 例）；typecheck / eslint / build 通过。实机安装待补（见下方「验证」里的说明）。
+
 ### 候选 variants 模型（阶段 7）
 
 **问题**：阶段 5 只是把偏好“传进去”，选择动作仍在适配器里（`formatContentText`/`formatContentHTML` 二选一、`fullFile` 内部决定缩略图还是原图）。适配器仍然知道偏好，因此仍可能按偏好裁剪产出（如 `textContent='none'` 时不产生 content 候选），策略层的判定沦为兜底。
@@ -105,7 +117,7 @@ interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: 
 
 ### 验证
 
-- `npm test`：22 个文件 / 166 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`、`task-rebind.test.ts`、`gui/utils.test.ts`，以及 `tests/helpers/candidates.ts`）；
+- `npm test`：23 个文件 / 176 个用例通过（新增 `file-task.test.ts`、`capabilities.test.ts`、`policy.test.ts`、`task-rebind.test.ts`、`gui/utils.test.ts`、`utils/helpers/menu.test.ts`，以及 `tests/helpers/candidates.ts`）；
 - `npm run typecheck`、`eslint`、`npm run build` 通过；
 - 实机（aria2）：合成请求 `content + attachment + cover` → 子任务为 `1_a.jpg`、`2_cover.png`，文字内容被能力过滤；测试任务已清理。
 - 脚本已写入 Violentmonkey（id 327）并在页面确认加载（5 个 Shadow 宿主）。
@@ -113,6 +125,7 @@ interface FileCandidate { role?: FileRole; kind: 'download' | 'save'; variants: 
 - 跳过提示修正实机复核（同一 post，aria2）：任务行变为 `「湿気」原寸サイズ · Aria2 RPC · 下载中 共 1 项，已下载 0 项`，**不再出现**「已跳过 1 项（当前下载器不支持）」（文字内容被 `preference` 丢弃）；随后取消并刷新页面清理任务。
 - 阶段 8 实机复核（同一 post，aria2）：页面加载正常、任务行徽标带新悬停说明「此任务使用的下载器」；「更多」菜单为 `重新下载 / 移除下载任务`——**没有**「用当前下载器重新下载」，因为该任务引擎（aria2）与当前默认引擎一致，符合 `canRebind` 的判定。
 - 阶段 8 的**跨引擎**实机验证未完成：设置面板只能从用户脚本管理器的菜单命令（`kd-settings`）打开，Playwright 无法点击浏览器扩展 UI，因此在页面内无法切换默认引擎制造“引擎不一致”。容器改绑（不重新展开、能力重算、递归子资源）与文件级改绑由单测覆盖，徽标/菜单判定由 `gui/utils.test.ts` 覆盖。**需要用户手动复核一次**：切到另一个下载器 → 任务行「更多」→「用当前下载器重新下载」→ 确认整棵子树重下、徽标变为新引擎。
+- 「脚本菜单按需显示」的实机安装未完成：Violentmonkey MCP 连接已断开（只有 `vm_status` 可用），构建产物（`dist/kemono-downloader.user.js`）已生成但未写回脚本 id 327。需要用户在 `https://violentmonkey.github.io/mcp_connect.html?port=5678&token=…` 重新授权后再写入并刷新页面复核：没有失败任务时脚本菜单里应看不到「一键重试」，出现可重试失败后自动出现。
 - `FileTask.rebind` 由单测覆盖（切换 engine 与 transport 后下一次运行走新传输器）；菜单点击交互未做实机点击验证。
 
 ---

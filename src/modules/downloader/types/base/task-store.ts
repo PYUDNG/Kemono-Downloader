@@ -104,6 +104,16 @@ export class TaskStore {
     }
 
     /**
+     * 是否存在“可重试的失败单元”  
+     * 口径与 {@link retryFailed} 一致：默认跳过不可重试项，因此当失败项全都不可重试时这里返回 `false`  
+     * 供脚本菜单决定是否显示「一键重试」（没有可操作对象时不该出现）
+     */
+    public hasRetryableTargets(): boolean {
+        return this.tasks.some(task => firstError(task) !== null
+            && collectRetryTargets(task).some(unit => unit.state.error?.retryable !== false));
+    }
+
+    /**
      * 一键重试所有失败任务  
      * - 目标：把每棵失败子树里的“错误单元”找出来（错误文件；自身展开失败的容器）  
      * - 与根任务当前是什么状态无关：根还在下载，也照样救已经失败的文件

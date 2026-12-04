@@ -452,4 +452,47 @@ describe('bulk retry', () => {
         expect(report.counts.failed).toBe(1);
         expect(a.tasks[0]).toBe(task);
     });
+
+    describe('hasRetryableTargets（脚本菜单是否显示「一键重试」）', () => {
+        it('没有任务时为 false', () => {
+            expect(new FakeProvider().hasRetryableTargets()).toBe(false);
+        });
+
+        it('存在可重试的失败文件时为 true', async () => {
+            const provider = new FakeProvider();
+            const task = makeTask((parent, target) => new FailFileTask(parent, target));
+            provider.tasks.push(task);
+            await task.run();
+
+            expect(provider.hasRetryableTargets()).toBe(true);
+        });
+
+        it('失败项全都不可重试时为 false（与 retryFailed 的跳过口径一致）', async () => {
+            const provider = new FakeProvider();
+            const task = makeTask((parent, target) => new NonRetryableFileTask(parent, target));
+            provider.tasks.push(task);
+            await task.run();
+
+            expect(provider.hasRetryableTargets()).toBe(false);
+        });
+
+        it('全部成功后为 false', async () => {
+            const provider = new FakeProvider();
+            const task = makeTask((parent, target) => new OkFileTask(parent, target));
+            provider.tasks.push(task);
+            await task.run();
+
+            expect(provider.hasRetryableTargets()).toBe(false);
+        });
+
+        it('可重试与不可重试混合时为 true', async () => {
+            const provider = new FakeProvider();
+            const retryable = makeTask((parent, target) => new FailFileTask(parent, target));
+            const fatal = makeTask((parent, target) => new NonRetryableFileTask(parent, target));
+            provider.tasks.push(retryable, fatal);
+            await Promise.all([retryable.run(), fatal.run()]);
+
+            expect(provider.hasRetryableTargets()).toBe(true);
+        });
+    });
 });

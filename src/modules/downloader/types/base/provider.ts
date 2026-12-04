@@ -90,6 +90,13 @@ export abstract class BaseDownloadProvider {
     }
 
     /**
+     * 是否存在可重试的失败单元（实现见 {@link TaskStore.hasRetryableTargets}）
+     */
+    public hasRetryableTargets(): boolean {
+        return this.store.hasRetryableTargets();
+    }
+
+    /**
      * 执行任务  
      * 自动重试现在由叶子传输/容器 expand 各自的 RetryPolicy 负责，这里只等待首次整体完成
      * @param task 需要执行的任务

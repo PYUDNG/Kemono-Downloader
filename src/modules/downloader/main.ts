@@ -229,9 +229,10 @@ persistShadowHost(host);
 
 registerLocalizedMenuCommand('kd-show-ui', () => t($downloader.$showUi), () => showUI('active'))
 
+// 「一键重试」只存在可重试的失败时才注册：否则菜单里没有可操作的对象
 registerLocalizedMenuCommand('kd-retry-failed', () => t($gui.$retryAll), () => {
-    const hasFailed = provider.tasks.some(task => firstError(task) !== null);
-    if (!hasFailed) {
+    // 菜单项在可见时才会被注册；这里仍做一次校验，覆盖“菜单打开后失败项被重试完”的竞态
+    if (!provider.hasRetryableTargets()) {
         toast({
             severity: 'info',
             summary: t($gui.$retryAllEmpty),
@@ -242,7 +243,7 @@ registerLocalizedMenuCommand('kd-retry-failed', () => t($gui.$retryAll), () => {
 
     showUI('error');
     provider.retryFailed();
-})
+}, { visible: () => provider.hasRetryableTargets() })
 
 /**
  * 下载一个资源（资源树根）  
