@@ -172,9 +172,9 @@ export default {
                     "error-summary-resources-append": '，另有 {count} 个子任务展开失败',
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳过 {count} 项（当前下载器不支持）',
-                    "engine-tooltip": '这个任务用的下载器',
-                    "rebind-unsupported-save": '{provider} 不能保存文字内容，所以这个文件没法用它重新下载',
-                    "rebind-unsupported-download": '{provider} 不能下载文件，所以这个文件没法用它重新下载',
+                    "engine-tooltip": '此任务使用的下载器',
+                    "rebind-unsupported-save": '{provider} 不支持直接下载文字内容，该文件无法用当前下载器重新下载',
+                    "rebind-unsupported-download": '{provider} 不支持下载文件，该文件无法用当前下载器重新下载',
                     "error-reason-mixed": '{label} 等 {count} 类错误',
                     errors: {
                         network: '网络连接中断',
@@ -200,7 +200,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: '用当前下载器重新下载',
-                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>这个任务里的所有文件都会用新下载器从头下载，保存到新下载器的目录；<br>换用不同的下载器后，下载到的文件数量和编号可能和上次不一样',
+                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>该任务及其包含的所有文件都会使用新下载器从头下载，文件将保存至新下载器的目录；<br>不同下载器可下载的内容不同，下载的文件数量与编号可能发生变化',
                         header: '用当前下载器重新下载',
                         accept: '重新下载',
                         reject: '算了',

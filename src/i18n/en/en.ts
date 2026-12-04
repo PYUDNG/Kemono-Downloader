@@ -173,8 +173,8 @@ export default {
                     "error-summary-with-reason": '{summary} ({reason})',
                     "dropped-by-engine": 'Skipped {count} item(s) — not supported by the current downloader',
                     "engine-tooltip": 'Downloader used by this task',
-                    "rebind-unsupported-save": '{provider} cannot save text content, so this file can\'t be re-downloaded with it',
-                    "rebind-unsupported-download": '{provider} cannot download files, so this file can\'t be re-downloaded with it',
+                    "rebind-unsupported-save": '{provider} does not support saving text content, so this file cannot be re-downloaded with the current downloader',
+                    "rebind-unsupported-download": '{provider} does not support downloading files, so this file cannot be re-downloaded with the current downloader',
                     "error-reason-mixed": '{label} and {count} error types total',
                     errors: {
                         network: 'Network connection lost',
@@ -200,7 +200,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: 'Redownload with the current downloader',
-                        message: 'Re-download the task <span class="text-primary">{name}</span> with the current downloader?<br>Every file in this task will be downloaded again with the new downloader, into its folder;<br>Switching downloaders may change how many files you get and how they are numbered.',
+                        message: 'Redownload the task <span class="text-primary">{name}</span> with the current downloader?<br>The task and all files it contains will be downloaded again from scratch into the new downloader\'s folder;<br>Downloaders vary in what they can download, so the number and numbering of files may change.',
                         header: 'Redownload with the Current Downloader',
                         accept: 'Redownload',
                         reject: 'Cancel',

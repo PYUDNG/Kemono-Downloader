@@ -171,9 +171,9 @@ export default {
                     "error-summary-resources-append": '，另有 {count} 個子任務展開失敗',
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳過 {count} 項（目前下載器不支援）',
-                    "engine-tooltip": '這個任務用的下載器',
-                    "rebind-unsupported-save": '{provider} 不能儲存文字內容，所以這個檔案沒法用它重新下載',
-                    "rebind-unsupported-download": '{provider} 不能下載檔案，所以這個檔案沒法用它重新下載',
+                    "engine-tooltip": '此任務使用的下載器',
+                    "rebind-unsupported-save": '{provider} 不支援直接下載文字內容，該檔案無法用目前下載器重新下載',
+                    "rebind-unsupported-download": '{provider} 不支援下載檔案，該檔案無法用目前下載器重新下載',
                     "error-reason-mixed": '{label} 等 {count} 類錯誤',
                     errors: {
                         network: '網路連線中斷',
@@ -199,7 +199,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: '用目前下載器重新下載',
-                        message: '將改用目前下載器重新下載任務 <span class="text-primary">{name}</span> 嗎？<br>這個任務裡的所有檔案都會用新下載器從頭下載，儲存到新下載器的目錄；<br>換用不同的下載器後，下載到的檔案數量和編號可能和上次不一樣',
+                        message: '將改用目前下載器重新下載任務 <span class="text-primary">{name}</span> 嗎？<br>該任務及其包含的所有檔案都會使用新下載器從頭下載，檔案將儲存至新下載器的目錄；<br>不同下載器可下載的內容不同，下載的檔案數量與編號可能發生變化',
                         header: '用目前下載器重新下載',
                         accept: '重新下載',
                         reject: '算了',
