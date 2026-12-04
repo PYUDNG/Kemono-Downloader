@@ -71,9 +71,13 @@ function requestConfirm(action: 'restart' | 'remove' | 'rebind'): void {
         const engine = currentEngine.value;
         const capabilities = getTransport(engine)?.capabilities ?? [];
         if (!canRebindWith(current, capabilities)) {
+            // 面向用户只说他能理解的差异：这个下载器做不了这类文件
+            const message = current.type === 'file' && current.target.kind === 'save'
+                ? $common.$rebindUnsupportedSave
+                : $common.$rebindUnsupportedDownload;
             toast({
                 severity: 'warn',
-                summary: t($common.$rebindUnsupported, {
+                summary: t(message, {
                     provider: t(`${ $providerOptions }.${ engine }`),
                 }),
                 life: 4500,

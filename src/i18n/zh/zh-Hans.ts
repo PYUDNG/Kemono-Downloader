@@ -172,8 +172,9 @@ export default {
                     "error-summary-resources-append": '，另有 {count} 个子任务展开失败',
                     "error-summary-with-reason": '{summary}（{reason}）',
                     "dropped-by-engine": '已跳过 {count} 项（当前下载器不支持）',
-                    "engine-tooltip": '此任务使用的下载器',
-                    "rebind-unsupported": '{provider} 无法处理这个文件（不支持保存文字内容一类的本地数据），已取消改绑',
+                    "engine-tooltip": '这个任务用的下载器',
+                    "rebind-unsupported-save": '{provider} 不能保存文字内容，所以这个文件没法用它重新下载',
+                    "rebind-unsupported-download": '{provider} 不能下载文件，所以这个文件没法用它重新下载',
                     "error-reason-mixed": '{label} 等 {count} 类错误',
                     errors: {
                         network: '网络连接中断',
@@ -199,7 +200,7 @@ export default {
                     },
                     "confirm-rebind": {
                         label: '用当前下载器重新下载',
-                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>整棵子树都会用新下载器从头下载，文件保存到新下载器的目录；<br>若新下载器支持的项不同，文件数量与编号也会变化',
+                        message: '将改用当前下载器重新下载任务 <span class="text-primary">{name}</span> 吗？<br>这个任务里的所有文件都会用新下载器从头下载，保存到新下载器的目录；<br>换用不同的下载器后，下载到的文件数量和编号可能和上次不一样',
                         header: '用当前下载器重新下载',
                         accept: '重新下载',
                         reject: '算了',

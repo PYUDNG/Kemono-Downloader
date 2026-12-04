@@ -90,7 +90,7 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 项目内已有规则文件，遵循它们，不要另起一套：
 
 - `.continue/rules/read-before-edit.md`、`source-code-reading.md`：改任何文件前先读
-- `.continue/rules/i18n.md`：以 `src/i18n/zh/zh-Hans.ts` 为唯一源，同步另外两套语言；只翻译字符串值
+- `.continue/rules/i18n.md`：以 `src/i18n/zh/zh-Hans.ts` 为唯一源，同步另外两套语言；只翻译字符串值。**面向用户的文案禁止内部术语**（改绑/绑定/引擎/子树/通道/Provider → 用“下载器 / 这个任务里的所有文件 / 保存文字内容”），细则见该文件末尾「用户文案用词规则」
 - `.continue/rules/logger-usage-standards.md`、`logger-naming-convention.md`
 - `.continue/rules/global-vue-compenent-file-structure.md`、`vue-definemodel-for-v-model.md`
 - `.continue/rules/vue-testing.md`

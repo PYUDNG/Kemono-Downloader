@@ -173,7 +173,8 @@ export default {
                     "error-summary-with-reason": '{summary} ({reason})',
                     "dropped-by-engine": 'Skipped {count} item(s) — not supported by the current downloader',
                     "engine-tooltip": 'Downloader used by this task',
-                    "rebind-unsupported": '{provider} cannot handle this file (it cannot save in-memory data such as post text), so the rebind was cancelled',
+                    "rebind-unsupported-save": '{provider} cannot save text content, so this file can\'t be re-downloaded with it',
+                    "rebind-unsupported-download": '{provider} cannot download files, so this file can\'t be re-downloaded with it',
                     "error-reason-mixed": '{label} and {count} error types total',
                     errors: {
                         network: 'Network connection lost',
@@ -198,9 +199,9 @@ export default {
                         reject: 'Cancel',
                     },
                     "confirm-rebind": {
-                        label: 'Redownload with current downloader',
-                        message: 'Redownload the task <span class="text-primary">{name}</span> using the current downloader?<br>The whole task tree restarts from scratch into the new downloader\'s directory;<br>File count and numbering may change if the new downloader supports different features.',
-                        header: 'Redownload with Current Downloader',
+                        label: 'Redownload with the current downloader',
+                        message: 'Re-download the task <span class="text-primary">{name}</span> with the current downloader?<br>Every file in this task will be downloaded again with the new downloader, into its folder;<br>Switching downloaders may change how many files you get and how they are numbered.',
+                        header: 'Redownload with the Current Downloader',
                         accept: 'Redownload',
                         reject: 'Cancel',
                     },
@@ -254,7 +255,7 @@ export default {
             label: 'Downloader',
             "feature-not-supported": 'The current downloader ({provider}) does not support this setting',
             provider: {
-                label: 'Provider',
+                label: 'Downloader',
                 caption: 'Uses the browser default downloader by default; others have their own advantages but need compatibility testing. Switching only affects new downloads, while started tasks finish with their original downloader.',
                 options: {
                     browser: 'Browser Built-in',
@@ -262,10 +263,10 @@ export default {
                     aria2: 'Aria2 RPC',
                 },
                 help: {
-                    instruction: 'Different providers have different features. Compatibility tested for your browser/manager:',
+                    instruction: 'Downloaders differ in what they support. Compatibility tested for your browser/manager:',
                     table: {
                         corner: {
-                            provider: 'Provider',
+                            provider: 'Downloader',
                             support: 'Features',
                         },
                         provider: {
@@ -332,7 +333,7 @@ Each site adapter provides as many of these variables as possible; the site-spec
             },
             "abort-files": {
                 label: 'Action on task abort',
-                caption: 'May not be supported by all providers',
+                caption: 'May not be supported by all downloaders',
                 options: {
                     prompt: 'Always ask',
                     delete: 'Delete downloaded files',
@@ -343,8 +344,8 @@ Each site adapter provides as many of these variables as possible; the site-spec
                 label: 'Max Concurrent Downloads',
                 caption: 'Number of files to download simultaneously',
                 "feature-not-supported": {
-                    browser: 'The current provider ({provider}) does not support this setting',
-                    fsa: 'The current provider ({provider}) does not support this setting',
+                    browser: 'The current downloader ({provider}) does not support this setting',
+                    fsa: 'The current downloader ({provider}) does not support this setting',
                     aria2: 'Using {provider}? Adjust this via server config or Aria2 GUI.',
                 },
             },
@@ -352,8 +353,8 @@ Each site adapter provides as many of these variables as possible; the site-spec
                 label: 'Download post text content',
                 caption: 'Filename will be content.txt/content.html unless customized.',
                 "feature-not-supported": {
-                    browser: 'The current provider ({provider}) does not support this setting',
-                    fsa: 'The current provider ({provider}) does not support this setting',
+                    browser: 'The current downloader ({provider}) does not support this setting',
+                    fsa: 'The current downloader ({provider}) does not support this setting',
                     aria2: 'Not supported by {provider}',
                 },
                 options: {
@@ -371,12 +372,12 @@ Each site adapter provides as many of these variables as possible; the site-spec
         provider: {
             browser: {
                 settings: {
-                    label: 'Provider: Browser Built-in',
+                    label: 'Downloader: Browser Built-in',
                 }
             },
             fsa: {
                 settings: {
-                    label: 'Provider: File System API',
+                    label: 'Downloader: File System API',
                     directory: {
                         label: 'Download Folder',
                         caption: 'Click to change save location',
@@ -401,8 +402,8 @@ Each site adapter provides as many of these variables as possible; the site-spec
             },
             aria2: {
                 settings: {
-                    label: 'Provider: Aria2',
-                    "disabled-text": 'Aria2 is not the current provider',
+                    label: 'Downloader: Aria2',
+                    "disabled-text": 'Aria2 is not the current downloader',
                     endpoint: {
                         label: 'Aria2 Server',
                         caption: 'Server endpoint, supports http(s)/ws(s)',
