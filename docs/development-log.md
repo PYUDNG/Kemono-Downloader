@@ -47,6 +47,14 @@
 
 修法是把工具链版本对齐，而不是回退代码：CI 改为 **Node 22 / 24 双版本矩阵**（22 = 声明下限，24 = 本地开发版本），`build-and-release.yml` 同步升到 24，`package.json` 补 `engines.node: ">=22"` 把这个下限变成契约。
 
+### 6. Release 正文：GitHub 的自动说明不够用
+
+`generate_release_notes` 是生效的（v1.12.0 的 Release 末尾有 `**Full Changelog**` 链接），但**它只统计 PR**。本项目提交直接进 `main`，没有 PR，所以「变更日志」区是空的——和原模板「请查看提交历史」差别不大。
+
+于是补了一步 `Compose release body`：`git describe --tags --abbrev=0 HEAD^` 取上一个 tag，`git log --no-merges --pretty='- %s' "$PREV..HEAD"` 拼出提交清单，连同构建信息、产物说明、安装说明写成 `release-body.md`，再用 `body_path` 交给 `action-gh-release`；`generate_release_notes` 保留，只为拿 compare 链接。
+
+生成脚本在 WSL（Ubuntu 24.04 + 仓库真实 git 历史）里跑过一遍：正确识别上一个 tag 为 `v1.11.5`，输出了 30 条提交。**注意 v1.12.0 已经用旧正文发布，这一步只对下一个版本生效。**
+
 ## 2026-12-03：任务与 provider 解耦（进行中）
 
 方案见 [`design/provider-decoupling.md`](./design/provider-decoupling.md)。目标：任务不再与 provider 实例强绑定，一份列表可混合不同下载器，切换只影响新任务。

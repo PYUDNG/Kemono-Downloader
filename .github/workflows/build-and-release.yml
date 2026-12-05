@@ -59,6 +59,46 @@ jobs:
         path: dist/
         retention-days: 7
     
+    # GitHub 的自动生成说明只统计 PR；本项目提交直接进 main，所以自己从 git log 生成提交清单
+    - name: Compose release body
+      id: compose_body
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      env:
+        VERSION: ${{ steps.get_version.outputs.version }}
+        BUILD_NUMBER: ${{ steps.build_number.outputs.build_number }}
+        BUILD_TIME: ${{ steps.build_number.outputs.build_time }}
+        EVENT_NAME: ${{ github.event_name }}
+      run: |
+        PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+        {
+          echo '## 构建信息'
+          echo "- **版本**: v$VERSION"
+          echo "- **构建号**: $BUILD_NUMBER"
+          echo "- **构建时间**: $BUILD_TIME"
+          echo "- **触发事件**: $EVENT_NAME"
+          echo ''
+          echo '## 构建产物说明'
+          echo '1. `kemono-downloader.user.js` - 未经修改的原始构建版本，**不支持自动更新**'
+          echo '2. `kemono-downloader.greasyfork.user.js` - Greasyfork版本，包含代码格式化，**不支持自动更新**'
+          echo '3. `kemono-downloader.min.user.js` - 压缩版本，文件体积小，安装/更新快，**支持自动更新，适合大多数用户**'
+          echo '4. `kemono-downloader.meta.js` - 检查更新用文件，**此文件不支持安装**'
+          echo '5. `script.user.js` - GreasyFork Release Webhook 自动同步专用文件，内容同 Greasyfork 版本'
+          echo ''
+          echo '## 安装说明'
+          echo '1. 以上构建产物中，除`.meta.js`外均可安装使用，且功能没有任何差别'
+          echo '2. 可直接点击链接，安装到Tampermonkey、Violentmonkey或ScriptCat等用户脚本管理器'
+          echo '3. 访问Pawchive/Kemono网站即可使用'
+          echo ''
+          echo '## 变更日志'
+          if [ -n "$PREV_TAG" ]; then
+            echo "自 \`$PREV_TAG\` 以来的提交："
+            git log --no-merges --pretty='- %s' "$PREV_TAG..HEAD"
+          else
+            echo '首个发布版本。'
+          fi
+        } > "$RUNNER_TEMP/release-body.md"
+        echo "path=$RUNNER_TEMP/release-body.md" >> "$GITHUB_OUTPUT"
+
     - name: Create Release
       id: create_release
       uses: softprops/action-gh-release@v1
@@ -66,25 +106,8 @@ jobs:
       with:
         name: Release v${{ steps.get_version.outputs.version }} (Build ${{ steps.build_number.outputs.build_number }})
         tag_name: ${{ github.ref_name }}
-        body: |
-          ## 构建信息
-          - **版本**: v${{ steps.get_version.outputs.version }}
-          - **构建号**: ${{ steps.build_number.outputs.build_number }}
-          - **构建时间**: ${{ steps.build_number.outputs.build_time }}
-          - **触发事件**: ${{ github.event_name }}
-          
-          ## 构建产物说明
-          1. `kemono-downloader.user.js` - 未经修改的原始构建版本，**不支持自动更新**
-          2. `kemono-downloader.greasyfork.user.js` - Greasyfork版本，包含代码格式化，**不支持自动更新**
-          3. `kemono-downloader.min.user.js` - 压缩版本，文件体积小，安装/更新快，**支持自动更新，适合大多数用户**
-          4. `kemono-downloader.meta.js` - 检查更新用文件，**此文件不支持安装**
-          5. `script.user.js` - GreasyFork Release Webhook 自动同步专用文件，内容同 Greasyfork 版本
-          
-          ## 安装说明
-          1. 以上构建产物中，除`.meta.js`外均可安装使用，且功能没有任何差别
-          2. 可直接点击链接，安装到Tampermonkey、Violentmonkey或ScriptCat等用户脚本管理器
-          3. 访问Pawchive/Kemono网站即可使用
-        # 上面这段会作为前言，GitHub 自动生成的提交清单会追加在其后
+        body_path: ${{ steps.compose_body.outputs.path }}
+        # 自动生成部分（目前只有 Full Changelog 链接）追加在上面这段正文之后
         generate_release_notes: true
         draft: true
         prerelease: false
