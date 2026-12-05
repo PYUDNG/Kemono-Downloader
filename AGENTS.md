@@ -29,6 +29,9 @@ npm run readme         # 由 README.src.md 生成 README 与 readme/ 下的多�
 > `New-Item -ItemType Directory -Force .tmp; $env:TEMP=(Resolve-Path .tmp).Path; $env:TMP=$env:TEMP; npm run build`
 > 构建后清掉 `.tmp/`（已在 `.gitignore` 中）。
 
+> **Node 版本**：需要 **Node ≥ 22**（代码与测试用到 `Promise.withResolvers`）。CI 同时跑 Node 22（下限）与 24（本地开发版本）；
+> 用 Node 20 跑测试会直接报 `Promise.withResolvers is not a function`——构建能过，测试必挂。
+
 ## 目录结构
 
 ```
@@ -83,6 +86,7 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 | 改绑必须校验目标引擎能力 | 文件任务改绑前用 `canRebindWith(task, capabilities)` 校验写入通道（aria2 不能 `save`），不通过就**拒绝并提示**；不要用“换一条通道悄悄做完”的兜底（如把保存任务丢给浏览器下载），那会让能力表变成谎言 |
 | 给任务加 UI 可见的可变字段 | 任务实例是 `markRaw` 的，普通字段改了 Vue 不会更新；要参与渲染的状态放进 `state`（如 `state.engine`），不要放在实例字段上 |
 | 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
+| 本地 Node 版本高于 CI | 代码与测试用了 `Promise.withResolvers`（Node 22+）。CI 曾配 Node 20，结果 `lint`/`typecheck` 全过、`test` 全挂。改 CI 的 `node-version` 时别低于 `package.json` 的 `engines` |
 | 直接改 `README.md` / `readme/` | 这些是 `README.src.md` 的生成物，改源文件后跑 `npm run readme` |
 
 ## 编码规范

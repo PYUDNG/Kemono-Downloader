@@ -20,6 +20,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
 
+    # 22 = package.json engines 声明的下限（Promise.withResolvers 需要 Node 22+），24 = 当前本地开发版本
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [ '22', '24' ]
+
+    name: check (node ${{ matrix.node }})
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -27,7 +35,7 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: ${{ matrix.node }}
         cache: 'npm'
 
     - name: Install dependencies

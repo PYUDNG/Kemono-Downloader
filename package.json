@@ -6,6 +6,9 @@
         "name": "PY-DNG"
     },
     "type": "module",
+    "engines": {
+        "node": ">=22"
+    },
     "scripts": {
         "dev": "vite",
         "build": "vue-tsc -b && vite build && node scripts/post-compress.js",

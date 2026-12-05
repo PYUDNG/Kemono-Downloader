@@ -37,6 +37,16 @@
 | `npm test` | 23 个文件 / 179 个用例通过 |
 | `npm run build` | 通过 |
 
+### 5. 第一次 CI 失败：Node 20 没有 `Promise.withResolvers`
+
+首次推 `main`（`63dff6f`）后，新加的 CI 在 `Test` 步骤失败，`Lint` / `Typecheck` 都通过。原因不在测试逻辑，而在 Node 版本：
+
+- 代码与测试大量使用 `Promise.withResolvers`（`task.ts`、`network-utils.ts`、`bulk.test.ts`、`file-task.test.ts` 等），**该 API 从 Node 22 才有**；
+- 两个工作流原本都写死 `node-version: '20'`，而本地是 Node 24 → 本地全绿，CI 一到 `npm test` 就 `Promise.withResolvers is not a function`；
+- 构建工作流一直没暴露它，是因为 `vite build` 只打包、不执行运行时代码。
+
+修法是把工具链版本对齐，而不是回退代码：CI 改为 **Node 22 / 24 双版本矩阵**（22 = 声明下限，24 = 本地开发版本），`build-and-release.yml` 同步升到 24，`package.json` 补 `engines.node: ">=22"` 把这个下限变成契约。
+
 ## 2026-12-03：任务与 provider 解耦（进行中）
 
 方案见 [`design/provider-decoupling.md`](./design/provider-decoupling.md)。目标：任务不再与 provider 实例强绑定，一份列表可混合不同下载器，切换只影响新任务。
