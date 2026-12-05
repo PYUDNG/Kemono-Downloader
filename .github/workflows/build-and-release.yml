@@ -43,9 +43,11 @@ jobs:
       id: build_number
       run: |
         # 使用当前时间戳作为构建号
-        BUILD_NUMBER=$(date +%Y%m%d%H%M%S)
+        BUILD_NUMBER=$(date -u +%Y%m%d%H%M%S)
+        BUILD_TIME=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
         echo "build_number=$BUILD_NUMBER" >> $GITHUB_OUTPUT
-        echo "Build number: $BUILD_NUMBER"
+        echo "build_time=$BUILD_TIME" >> $GITHUB_OUTPUT
+        echo "Build number: $BUILD_NUMBER ($BUILD_TIME)"
     
     - name: List build artifacts
       run: ls -la dist/
@@ -68,7 +70,7 @@ jobs:
           ## 构建信息
           - **版本**: v${{ steps.get_version.outputs.version }}
           - **构建号**: ${{ steps.build_number.outputs.build_number }}
-          - **构建时间**: ${{ steps.build_number.outputs.build_number }}
+          - **构建时间**: ${{ steps.build_number.outputs.build_time }}
           - **触发事件**: ${{ github.event_name }}
           
           ## 构建产物说明
@@ -82,9 +84,8 @@ jobs:
           1. 以上构建产物中，除`.meta.js`外均可安装使用，且功能没有任何差别
           2. 可直接点击链接，安装到Tampermonkey、Violentmonkey或ScriptCat等用户脚本管理器
           3. 访问Pawchive/Kemono网站即可使用
-          
-          ## 变更日志
-          请查看提交历史或GitHub Releases页面获取详细变更信息。
+        # 上面这段会作为前言，GitHub 自动生成的提交清单会追加在其后
+        generate_release_notes: true
         draft: true
         prerelease: false
         files: |
@@ -118,7 +119,7 @@ jobs:
           ## 手动构建信息
           - **版本**: v${{ steps.get_version.outputs.version }}
           - **构建号**: ${{ steps.build_number.outputs.build_number }}
-          - **构建时间**: ${{ steps.build_number.outputs.build_number }}
+          - **构建时间**: ${{ steps.build_number.outputs.build_time }}
           - **触发方式**: 手动触发
           
           ## 构建产物说明

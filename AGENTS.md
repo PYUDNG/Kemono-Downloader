@@ -97,8 +97,11 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 
 ## 发布
 
-- 版本号在 `package.json` 的 `version`，发布前手动 bump（`chore: bump version to x.y.z`）；脚本 `@version` 由构建读取。
-- 推 `v*` tag 触发 `.github/workflows/build-and-release.yml`：构建 → 上传产物 → 先建草稿 Release → 发布（保证 GreasyFork webhook 触发时资产已就绪）。
+- 版本号在 `package.json` 的 `version`，发布前手动 bump；脚本 `@version` 由构建读取，**不 bump 老用户收不到更新**。
+- 一条命令完成“改版本 + 提交 + 打 tag”：`npm version x.y.z -m "chore: bump version to %s"`（同时改 `package-lock.json`）。
+- 发布顺序：推 `main` → 等 CI 绿 → 推 `v*` tag。**先 main 后 tag**，否则构建失败会留下坏 tag。
+- `.github/workflows/ci.yml`：push `main` / PR 跑 `lint` + `typecheck` + `test`（发布工作流不跑这些）。
+- `.github/workflows/build-and-release.yml`：推 `main` 只构建并上传 artifact（**不发 Release**）；推 `v*` tag 才构建 → 上传产物 → 先建草稿 Release → 发布（保证 GreasyFork webhook 触发时资产已就绪）。Release 正文是构建信息 + 产物说明，其后由 GitHub 自动追加本次提交清单（`generate_release_notes`）。
 - 构建产物：`dist/kemono-downloader.user.js`（原始）、`.greasyfork.user.js`（美化）、`.min.user.js`（压缩，支持自动更新）、`.meta.js`（检查更新）、`script.user.js`（webhook 同步）。
 
 ## 文档

@@ -5,6 +5,38 @@
 
 ---
 
+## 2026-12-05：发布 v1.12.0（补 CI 门禁 + Release 自动变更日志）
+
+### 1. 为什么
+
+`build-and-release.yml` 只做构建和发布：`npm run build` 内含 `vue-tsc -b`，所以**类型检查在 CI 里有**，但 `eslint` 与 `vitest`（23 文件 / 179 用例）一直只靠本地自觉，PR 层面没有任何门禁。另外 Release 正文是写死的模板，末尾那句「变更日志：请查看提交历史」等于让用户自己去翻 commit。
+
+### 2. 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `.github/workflows/ci.yml`（新增） | push `main`/`master`、`pull_request`、手动触发时跑 `lint` → `typecheck` → `test`；同一 ref 的新推送取消上一次未完成的运行 |
+| `.github/workflows/build-and-release.yml` | tag 发布步骤加 `generate_release_notes: true`：构建信息在前，GitHub 自动生成的提交清单追加在后；删掉「请查看提交历史」；构建号改用 `date -u`，并额外输出可读的 `build_time`（原模板把构建号当构建时间打印了两遍） |
+
+`action-gh-release` 的行为已核对：`body` 与 `generate_release_notes` 同时给出时，**body 在前、自动生成内容在后**（README 的 `generate_release_notes` 说明）。
+
+### 3. 发布顺序（本次起固定为这个流程）
+
+1. `npm version x.y.z -m "chore: bump version to %s"` —— 一次完成：改 `package.json` + `package-lock.json`、提交、打 `vx.y.z` tag
+2. `git push origin main` → 等 CI 绿（push `main` **只构建、不发 Release**）
+3. `git push origin vx.y.z` → 构建 → 建草稿 Release → 传 5 个资产 → 发布 → 触发 GreasyFork webhook
+
+**必须先 main 后 tag**：tag 触发的构建若失败，会留下指向坏提交的 tag，重发要删 tag 和 Release。
+
+### 4. 验证（发布前，本地）
+
+| 项目 | 结果 |
+| --- | --- |
+| `npm run typecheck` | 通过 |
+| `npm run lint` | 通过 |
+| `npm test` | 23 个文件 / 179 个用例通过 |
+| `npm run build` | 通过 |
+
 ## 2026-12-03：任务与 provider 解耦（进行中）
 
 方案见 [`design/provider-decoupling.md`](./design/provider-decoupling.md)。目标：任务不再与 provider 实例强绑定，一份列表可混合不同下载器，切换只影响新任务。
