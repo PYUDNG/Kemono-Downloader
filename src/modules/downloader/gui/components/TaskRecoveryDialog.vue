@@ -9,6 +9,7 @@ import { i18nKeys } from '@/i18n/utils.ts';
 import { collectErrorLeaves } from '../../types/base/state.js';
 import { taskEvents, type FileTaskErrorEvent } from '../../types/base/events.js';
 import { getTransport } from '../../engine.js';
+import type { TaskLike } from '../../types/model.js';
 import { providerInjectionKey } from '../utils.js';
 import { downloaderUI } from '../store.js';
 import {
@@ -76,17 +77,14 @@ function onTaskError({ task, error }: FileTaskErrorEvent): void {
 }
 
 /**
- * 修复成功后重试的范围：同一引擎、同一错误类别的失败文件  
+ * 圈定要重试的失败文件：同一引擎、同一错误类别  
  * 不能直接用 `retryFailed()`：权限/文件系统错误本身是 `retryable: false`，
  * 一键重试默认会跳过它们
  */
-async function retryAffected(target: TaskRecoveryPrompt): Promise<number> {
-    const tasks = provider.tasks
+function affectedTasks(target: TaskRecoveryPrompt): TaskLike[] {
+    return provider.tasks
         .flatMap(task => collectErrorLeaves(task))
         .filter(task => task.engine === target.engine && task.state.error?.kind === target.kind);
-
-    await Promise.allSettled(tasks.map(task => task.retryOnce(false, true)));
-    return tasks.length;
 }
 
 async function accept(): Promise<void> {
@@ -102,11 +100,16 @@ async function accept(): Promise<void> {
             return;
         }
 
-        // 环境已修好：清掉提示计时，之后若再次失败还会提示
+        // 目录选好就算修复完成：先关弹窗并给反馈，重试放到后台，
+        // 不让用户对着一个“已经做了决定”的弹窗等整批文件重试完
+        const targets = affectedTasks(current);
         resetPrompted();
-        const count = await retryAffected(current);
-        toast({ severity: 'success', summary: t($recovery.$done, { count }), life: 4000 });
         closeTaskRecovery();
+        // 弹窗已关：立即解锁，万一下一步又失败、弹出新的提示时按钮还能点
+        busy.value = false;
+        toast({ severity: 'success', summary: t($recovery.$done, { count: targets.length }), life: 4000 });
+
+        await Promise.allSettled(targets.map(task => task.retryOnce(false, true)));
     } catch (err) {
         console.error('task recovery failed', err);
         toast({ severity: 'error', summary: t($recovery.$failed), life: 4500 });

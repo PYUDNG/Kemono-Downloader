@@ -60,7 +60,7 @@
 | `types/base/events.ts` | `taskEvents`（mitt）：文件任务**落定为最终失败**（不会再自动重试）时广播 `{ task, error }` |
 | `providers/fsa/main.ts` | `recover` 对 `permission` / `fs` 返回「重新选择下载目录」；`run()` 的第一个 `await` 就是 `requestNewHandle()`（`showDirectoryPicker` 需要瞬时用户激活，中间不能先 await 别的） |
 | `gui/task-recovery.ts` | 全局提示状态（与 `taskConfirm` 同样的 host 机制）+ 60s 去重：同一“引擎+错误类别+动作”整批失败只打断一次 |
-| `gui/components/TaskRecoveryDialog.vue` | 展示标题/说明/两个按钮；修好后重试**同引擎、同错误类别**的失败文件（`retryOnce(false, true)`，绕开 `retryable: false`） |
+| `gui/components/TaskRecoveryDialog.vue` | 展示标题/说明/两个按钮；修好后重试**同引擎、同错误类别**的失败文件（`retryOnce(false, true)`，绕开 `retryable: false`）。**选完目录立刻关弹窗**并 toast「正在重试 N 个文件」，重试在后台跑——不要 `await` 整批重试再关窗，目录选好就已经完成了 |
 | `gui/components/TaskMenuHost.vue` | 同一动作也在「更多」菜单里，用户关掉提示后仍能找回入口 |
 
 **为什么不用 `retryFailed()`**：它默认跳过 `retryable: false` 的单元，而权限/文件系统错误正好都是这类，等于什么都不做。
