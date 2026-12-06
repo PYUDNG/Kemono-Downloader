@@ -203,6 +203,22 @@ export async function getDirectoryHandleRecursive(
 }
 
 /**
+ * 获取某个文件路径所在的目录句柄
+ * @param rootHandle 根文件夹目录handle
+ * @param filePath 文件相对于根文件夹的路径
+ * @param create 目录不存在时是否创建，默认为true
+ */
+export async function getParentDirectoryHandle(
+    rootHandle: FileSystemDirectoryHandle,
+    filePath: string,
+    create: boolean = true,
+): Promise<FileSystemDirectoryHandle> {
+    const parts: string[] = filePath.replaceAll('\\', '/').split('/').filter(Boolean);
+    parts.pop();
+    return getDirectoryHandleRecursive(rootHandle, parts.join('/'), create);
+}
+
+/**
  * 递归/顺序获取或创建文件系统中的深层文件句柄
  * @param rootHandle 根文件夹目录handle
  * @param filePath 需要获取的文件相对于根文件夹的路径

@@ -5,6 +5,48 @@
 
 ---
 
+## 2026-12-06：FSA 下载前做一次真实写探测
+
+### 1. 问题
+
+`fsaTransport.run` 原来只用 `ensurePermission()`（内部是 `queryPermission()`）判断目录/文件句柄能不能写。这只反映**浏览器记录**的授权状态，检测不到磁盘层面的变化：
+
+- 卷被挂载成只读（U 盘写保护、网络盘转只读、系统修复后只读挂载）；
+- 下载目录被移动/删除；
+- 系统级授权被收回（macOS TCC、组策略）。
+
+这些情况下 `queryPermission` 仍然返回 `granted`，只有真正落盘才报错。原来的失败点在 `createWritable` / 首次 `write` / 最后的 `close`：大文件下载几十分钟，等到最后一步才发现写不进去，代价太大。
+
+### 2. 方案
+
+新增 [`providers/fsa/probe.ts`](src/modules/downloader/providers/fsa/probe.ts) 的 `verifyDirectoryWritable(dirHandle)`：在目标文件所在目录里用随机名创建 `.kemono-write-probe-xxxxxx`，`createWritable({keepExistingData:false})` → 写 1 字节 → `close()`（提交交换文件）→ `removeEntry`。覆盖“建句柄 / 建写入流 / 写入 / 提交 / 删除”整条真实写路径。
+
+`fsaTransport.run` 在 `ensurePermission` 之后、`fetch` 之前调用它（用新增的 `getParentDirectoryHandle()` 取目标文件所在目录）。失败时抛原始 `DOMException`，由 `classifyError` 归类：
+
+| 异常 | 归类 | 用户看到的文案 |
+| --- | --- | --- |
+| `NotAllowedError` / `SecurityError` | `permission` | 文件访问权限被拒绝 |
+| `NotFoundError` | `fs` | 本地文件读写失败 |
+| `QuotaExceededError` | `quota` | 存储空间不足 |
+
+探测文件删除失败**不**判失败（能写不能删也算可写）。写入与提交都失败时保留写入阶段的原始错误，不让 `close()` 覆盖原因。
+
+### 3. 边界（没有解决的）
+
+- **磁盘写满**：探测只写 1 字节，查不出剩余空间（FSA 没有剩余空间 API）；大文件仍可能在 `write()` / `close()` 阶段失败，中途失败会留下部分文件（`createWritable({keepExistingData:false})` 提交时写入已写内容）。
+- **目录被删除**：其实更早就挂了——`getFileHandleRecursive(create:true)` 建文件时抛 `NotFoundError`，不需要探测兜底。
+- **探测有成本**：每个文件任务多一次 create+write+close+remove。单文件几毫秒；一个帖子几百个文件时是秒级开销。目前不做缓存（正确性优先），如果实测觉得慢，再按“目录路径 + TTL”加缓存。
+- **不替代下载后的完整性校验**：服务端提前断开但 HTTP 200 的截断，探测查不出来（那是长度校验的事，未实现）。
+
+### 4. 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| `probe.test.ts` | 6 个用例：正常路径、写入失败、提交失败、双失败取写错误、建流失败、删除失败不判失败 |
+| `npm test` | 24 个文件 / 185 个用例通过 |
+| `npm run typecheck` / `npm run lint` | 通过 |
+| 浏览器实测 | 待做：把下载目录设成只读（`icacls <dir> /deny "%USERNAME%":(W)`）后下载，应在发请求前就失败 |
+
 ## 2026-12-05：发布 v1.12.0（补 CI 门禁 + Release 自动变更日志）
 
 ### 1. 为什么

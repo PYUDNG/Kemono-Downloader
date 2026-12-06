@@ -87,6 +87,7 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 | 给任务加 UI 可见的可变字段 | 任务实例是 `markRaw` 的，普通字段改了 Vue 不会更新；要参与渲染的状态放进 `state`（如 `state.engine`），不要放在实例字段上 |
 | 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
 | 本地 Node 版本高于 CI | 代码与测试用了 `Promise.withResolvers`（Node 22+）。CI 曾配 Node 20，结果 `lint`/`typecheck` 全过、`test` 全挂。改 CI 的 `node-version` 时别低于 `package.json` 的 `engines` |
+| `queryPermission` 是 `granted` 就以为能写 | 授权记录不等于磁盘可写（卷只读、目录被移走、系统授权被收回）。`fsaTransport.run` 在 `fetch` 之前用 `verifyDirectoryWritable()` 往目标目录写 1 字节探测文件再删除，失败即判本次任务不可写；不要退回“只查权限” |
 | 直接改 `README.md` / `readme/` | 这些是 `README.src.md` 的生成物，改源文件后跑 `npm run readme` |
 
 ## 编码规范

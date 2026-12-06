@@ -5,7 +5,8 @@ import type { BaseFileTask } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
 import { globalStorage } from "@/storage";
-import { ensurePermission, getDirectoryHandleRecursive, getDownloadDirectoryHandle, getFileHandleRecursive, requestNewHandle, streamDownloadToFileHandle, watchDirChange } from "./utils";
+import { ensurePermission, getDirectoryHandleRecursive, getDownloadDirectoryHandle, getFileHandleRecursive, getParentDirectoryHandle, requestNewHandle, streamDownloadToFileHandle, watchDirChange } from "./utils";
+import { verifyDirectoryWritable } from "./probe";
 import { computed, ref } from "vue";
 import type { ExpandFn, Resource } from "../../types/model.js";
 import type { ProviderType } from "../../types/base/provider.js";
@@ -165,6 +166,11 @@ export const fsaTransport: Transport = {
                 throw new TransportError('permission', 'directory readwrite permission denied');
             if (!await ensurePermission(fileHandle))
                 throw new TransportError('permission', 'file readwrite permission denied');
+
+            // 浏览器记录的权限不代表磁盘真的可写（卷被挂载为只读、目录被移走、系统授权被收回时
+            // queryPermission 仍返回 granted）。大文件下载耗时长，等落盘失败才发现代价太大，
+            // 所以传输开始前先往目标目录做一次极小的真实写入。
+            await verifyDirectoryWritable(await getParentDirectoryHandle(dlDirHandle, task.target.path));
 
             // 内存资源：直接写入
             if (task.target.kind === 'save') {
