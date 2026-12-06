@@ -8,6 +8,7 @@ import TabLayout from '@/components/TabLayout/TabLayout.vue';
 import TabPanel from '@/components/TabLayout/TabPanel.vue';
 import TaskItem from './components/TaskItem.vue';
 import TaskConfirmDialog from './components/TaskConfirmDialog.vue';
+import TaskRecoveryDialog from './components/TaskRecoveryDialog.vue';
 import TaskMenuHost from './components/TaskMenuHost.vue';
 import { providerInjectionKey } from './utils';
 import { i18nKeys } from '@/i18n/utils.ts';
@@ -169,5 +170,6 @@ function cancelBulkRetry() {
     </Dialog>
 
     <TaskConfirmDialog host="main" />
+    <TaskRecoveryDialog host="main" />
     <TaskMenuHost host="main" />
 </template>

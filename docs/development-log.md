@@ -47,6 +47,36 @@
 | `npm run typecheck` / `npm run lint` | 通过 |
 | 浏览器实测 | 待做：把下载目录设成只读（`icacls <dir> /deny "%USERNAME%":(W)`）后下载，应在发请求前就失败 |
 
+### 5. 失败后的修复入口（重新选目录并重试）
+
+**问题**：探测生效后，用户能看到「文件访问权限被拒绝」，但不知道下一步要“重新授权/重新选目录”；而且这类错误是 `retryable: false`，右键重试、一键重试都会跳过它，等于把人卡死。
+
+**做法**（不是给 fsa 打的补丁，而是给所有引擎留的缝）：
+
+| 层 | 内容 |
+| --- | --- |
+| `types/base/recovery.ts` | `TaskRecovery { id, label, title, message, acceptLabel, run(): Promise<boolean> }`——传输层只描述“能修什么、按钮叫什么”，不关心谁展示 |
+| `types/base/transport.ts` | 新增可选方法 `recover?(task, error)`：返回 `null` 表示这个错误用户修不了 |
+| `types/base/events.ts` | `taskEvents`（mitt）：文件任务**落定为最终失败**（不会再自动重试）时广播 `{ task, error }` |
+| `providers/fsa/main.ts` | `recover` 对 `permission` / `fs` 返回「重新选择下载目录」；`run()` 的第一个 `await` 就是 `requestNewHandle()`（`showDirectoryPicker` 需要瞬时用户激活，中间不能先 await 别的） |
+| `gui/task-recovery.ts` | 全局提示状态（与 `taskConfirm` 同样的 host 机制）+ 60s 去重：同一“引擎+错误类别+动作”整批失败只打断一次 |
+| `gui/components/TaskRecoveryDialog.vue` | 展示标题/说明/两个按钮；修好后重试**同引擎、同错误类别**的失败文件（`retryOnce(false, true)`，绕开 `retryable: false`） |
+| `gui/components/TaskMenuHost.vue` | 同一动作也在「更多」菜单里，用户关掉提示后仍能找回入口 |
+
+**为什么不用 `retryFailed()`**：它默认跳过 `retryable: false` 的单元，而权限/文件系统错误正好都是这类，等于什么都不做。
+
+**去重的取舍**：60 秒窗口内自动提示一次；关掉后不会立刻再弹，但菜单入口一直在。修复成功后 `resetPrompted()`，之后再失败会重新提示。
+
+### 6. 验证（修复入口）
+
+| 项目 | 结果 |
+| --- | --- |
+| `task-recovery.test.ts` | 状态 + 去重：请求/关闭、时间窗内只提示一次、不同原因互不影响、`resetPrompted` 后重新提示 |
+| `file-task.test.ts` | 新增：落定为不可重试失败时广播一次 `error` 事件（`kind: permission`、`retryable: false`） |
+| `npm test` | 25 个文件 / 191 个用例通过 |
+| `npm run typecheck` / `npm run lint` | 通过 |
+| 浏览器实测 | 只读目录失败后弹「下载目录无法写入」，点「重新选择目录并重试」→ 系统目录选择器 → 选回原目录即重试失败文件；取消则提示「未更改下载目录」 |
+
 ## 2026-12-05：发布 v1.12.0（补 CI 门禁 + Release 自动变更日志）
 
 ### 1. 为什么

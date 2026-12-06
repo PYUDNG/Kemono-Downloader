@@ -218,6 +218,12 @@ export default {
                         header: 'Confirm Removal',
                         accept: 'Remove',
                         reject: 'Cancel',
+                    },
+                    recovery: {
+                        reject: 'Later',
+                        done: 'Download folder updated, retrying {count} file(s)',
+                        cancelled: 'Download folder unchanged',
+                        failed: 'Failed to change the download folder',
                     }
                 },
                 save: {
@@ -398,6 +404,12 @@ Each site adapter provides as many of these variables as possible; the site-spec
                             },
                         },
                     },
+                },
+                recovery: {
+                    label: 'Choose Download Folder',
+                    title: 'Download Folder Is Not Writable',
+                    message: 'The current download folder cannot be written to: it may have been moved or deleted, the drive may be read-only, or access may have been revoked by the system.<br>Choose a writable folder to retry the failed files right away.',
+                    accept: 'Choose Folder and Retry',
                 },
             },
             aria2: {

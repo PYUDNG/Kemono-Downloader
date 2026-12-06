@@ -1,5 +1,7 @@
 import type { EngineCapability } from './capabilities.js';
+import type { TaskRecovery } from './recovery.js';
 import type { BaseFileTask } from './task.js';
+import type { TaskError } from '../model.js';
 
 /**
  * 一次任务尝试的运行时上下文  
@@ -54,4 +56,11 @@ export interface Transport {
 
     /** 继续（仅支持的引擎实现） */
     unpause?(task: BaseFileTask, ctx: AttemptContext): Promise<unknown>;
+
+    /**
+     * 某次失败后，若环境可以由用户就地修复，返回修复动作  
+     * GUI 在任务落定为错误时询问本方法，把返回的动作渲染成「修复后重试」的入口；
+     * 返回 `null` 表示这个错误不需要/无法由用户修复
+     */
+    recover?(task: BaseFileTask, error: TaskError): TaskRecovery | null;
 }

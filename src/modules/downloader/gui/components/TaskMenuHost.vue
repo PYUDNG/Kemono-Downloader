@@ -9,14 +9,16 @@ import { toast } from '@/utils/main.js';
 import { globalStorage, makeStorageRef } from '@/storage';
 import { i18nKeys } from '@/i18n/utils.js';
 import { supports } from './utils.js';
-import { firstError, hasRetryableError } from '../../types/base/state.js';
+import { firstError, hasRetryableError, collectErrorLeaves } from '../../types/base/state.js';
 import { STATUS_VIEW } from '../status-view.js';
 import { requestTaskConfirm } from '../task-confirm.js';
+import { requestTaskRecovery } from '../task-recovery.js';
 import { taskMenu, type TaskMenuHost } from '../task-menu.js';
 import { canRebind as canRebindTask, providerInjectionKey } from '../utils.js';
 import { currentEngine, getTransport, rebindTask } from '../../engine.js';
-import { canRebindWith } from '../../types/base/task.js';
+import { canRebindWith, type BaseFileTask } from '../../types/base/task.js';
 import RefreshIcon from '~icons/prime/refresh'
+import FolderIcon from '~icons/prime/folder'
 import TrashIcon from '~icons/prime/trash'
 import PrimeCopy from '~icons/prime/copy'
 
@@ -42,8 +44,26 @@ const forceRetry = computed(() => task.value && actions.value.includes('forceRet
     && firstError(task.value) !== null
     && !hasRetryableError(task.value));
 
-const abortFilesSupported = computed(() => task.value ? supports(task.value, 'abortFiles') : false);
-const abortFiles = makeStorageRef('abortFiles', storage);
+/**
+ * 当前任务的失败能否就地修复（如重新选择下载目录）  
+ * 用子树里第一个同类错误的文件叶子去问传输实现；能修就在菜单里给一个入口，
+ * 与失败时自动弹出的修复提示是同一个动作
+ */
+const recoveryEntry = computed(() => {
+    const current = task.value;
+    if (!current) return null;
+
+    const error = firstError(current);
+    if (!error) return null;
+
+    const leaf = collectErrorLeaves(current).find(item => item.state.error?.kind === error.kind);
+    if (!leaf) return null;
+
+    const action = getTransport(leaf.engine)?.recover?.(leaf as BaseFileTask, error);
+    return action ? { action, engine: leaf.engine, kind: error.kind } : null;
+});
+
+const abortFilesSupported = computed(() => task.value ? supports(task.value, 'abortFiles') : false);const abortFiles = makeStorageRef('abortFiles', storage);
 const showCheckbox = computed(() => abortFiles.value === 'prompt' && abortFilesSupported.value);
 const defaultDeleteFiles = computed(() => abortFilesSupported.value && abortFiles.value === 'delete');
 
@@ -169,6 +189,25 @@ const menuButtons = computed<CustomMenuItem[]>(() => {
             command() {
                 const current = task.value;
                 if (current) run(() => current.retry());
+            },
+        });
+    }
+
+    if (recoveryEntry.value) {
+        items.unshift({
+            label: recoveryEntry.value.action.label,
+            icon: FolderIcon,
+            command() {
+                const entry = recoveryEntry.value;
+                const current = task.value;
+                if (!entry || !current) return;
+                requestTaskRecovery({
+                    task: current,
+                    engine: entry.engine,
+                    kind: entry.kind,
+                    recovery: entry.action,
+                    host: props.host,
+                });
             },
         });
     }

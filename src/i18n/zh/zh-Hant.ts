@@ -217,6 +217,12 @@ export default {
                         header: '確認移除下載任務',
                         accept: '移除',
                         reject: '算了',
+                    },
+                    recovery: {
+                        reject: '稍後',
+                        done: '已重新選擇下載目錄，正在重試 {count} 個檔案',
+                        cancelled: '未變更下載目錄',
+                        failed: '重新選擇下載目錄失敗',
                     }
                 },
                 save: {
@@ -397,6 +403,12 @@ export default {
                             },
                         },
                     },
+                },
+                recovery: {
+                    label: '重新選擇下載目錄',
+                    title: '下載目錄無法寫入',
+                    message: '目前的下載目錄無法寫入：可能是資料夾被移動或刪除、磁碟變為唯讀，或系統收回了存取權限。<br>重新選擇一個可寫入的資料夾後，即可立即重試這些失敗的檔案。',
+                    accept: '重新選擇目錄並重試',
                 },
             },
             aria2: {

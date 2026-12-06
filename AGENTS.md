@@ -73,6 +73,9 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
    站点适配器只产出候选 `FileCandidate { role, kind, variants }`（“有什么、有哪些版本”），由 `policy.resolveFiles` 决定：要不要（偏好）→ 能不能（引擎能力）→ 要哪个版本（`txt`/`html`、`thumbnail`/`original`）。适配器**不读偏好**，`ExpandFn` 也没有 `preferences` 参数；不要在任何站点代码里按偏好裁剪产出（例如“用户不要封面就不产生封面候选”），否则策略层会被绕过。`FileVariant.create()` 是惰性的，只有被选中的版本会构造。
    引擎做不到的偏好按“不要”处理（`effectivePreferences`）：设置页已把该选项禁用并显示为“不下载”，所以这类丢弃记 `preference`、不弹「已跳过」；任务行的「已跳过 N 项（当前下载器不支持）」只留给偏好解释不了的能力缺口。
 
+8. **“能不能修”只有传输层说了算**
+   传输失败后，如果用户能就地修好环境（例如 FSA 重新选一次下载目录），由 `Transport.recover(task, error)` 返回 `TaskRecovery`；文件任务落定为最终失败时 `taskEvents` 广播，GUI（`TaskRecoveryDialog`）据此提示并提供「修复后重试」，右键菜单复用同一个动作。**不要**在 GUI 里写“如果是 fsa 且错误是 permission 就……”，也不要拿 `retryFailed()` 当修复后的重试入口——权限/文件系统错误本身是 `retryable: false`，一键重试默认会跳过它们。
+
 ## 常见陷阱
 
 | 陷阱 | 说明 |

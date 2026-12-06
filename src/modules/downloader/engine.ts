@@ -18,8 +18,8 @@ export const currentEngine = makeStorageRef('provider', storage) as Ref<Provider
 /**
  * 按引擎取传输器；未知引擎返回 null
  */
-export function getTransport(engine: ProviderType): Transport | null {
-    return transports[engine] ?? null;
+export function getTransport(engine: string): Transport | null {
+    return transports[engine as ProviderType] ?? null;
 }
 
 /**

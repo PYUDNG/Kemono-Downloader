@@ -297,6 +297,35 @@ export const fsaTransport: Transport = {
         ctx.controller.abort();
         return true;
     },
+
+    /**
+     * 目录不可写时提供修复动作：重新选择下载目录  
+     * 浏览器记录的权限可能仍是 `granted`，但磁盘已经不接受写入（只读卷、目录被移走、
+     * 系统授权被收回）。用户能做的就是把目录重新选一次，选完即可重试失败的文件。
+     */
+    recover(_task, error) {
+        if (error.kind !== 'permission' && error.kind !== 'fs') return null;
+
+        const $recovery = i18nKeys.$downloader.$provider.$fsa.$recovery;
+        return {
+            id: 'fsa.directory',
+            label: t($recovery.$label),
+            title: t($recovery.$title),
+            message: t($recovery.$message),
+            acceptLabel: t($recovery.$accept),
+            async run() {
+                try {
+                    // 必须第一个 await：showDirectoryPicker 需要瞬时用户激活（点击事件还在生效）
+                    await requestNewHandle();
+                    return true;
+                } catch (err) {
+                    // 用户在系统选择器里取消：没修好，但也不是错误
+                    if (err instanceof DOMException && err.name === 'AbortError') return false;
+                    throw err;
+                }
+            },
+        };
+    },
 };
 
 /**

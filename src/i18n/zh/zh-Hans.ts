@@ -218,6 +218,12 @@ export default {
                         header: '确认移除下载任务',
                         accept: '移除',
                         reject: '算了',
+                    },
+                    recovery: {
+                        reject: '稍后',
+                        done: '已重新选择下载目录，正在重试 {count} 个文件',
+                        cancelled: '未更改下载目录',
+                        failed: '重新选择下载目录失败',
                     }
                 },
                 save: {
@@ -400,6 +406,12 @@ export default {
                             },
                         },
                     },
+                },
+                recovery: {
+                    label: '重新选择下载目录',
+                    title: '下载目录无法写入',
+                    message: '当前下载目录不可写入：可能是文件夹被移动或删除、磁盘变为只读，或系统收回了访问权限。<br>重新选择一个可写入的文件夹后，可以立即重试这些失败的文件。',
+                    accept: '重新选择目录并重试',
                 },
             },
             aria2: {

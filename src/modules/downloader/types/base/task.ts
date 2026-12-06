@@ -4,6 +4,7 @@ import { Nullable, PromiseOrRaw } from "@/utils/main.js";
 import { constructFilename } from "../../utils/main.js";
 import { FeatureNotSupportedError } from "./error.js";
 import { classifyError } from "./classify.js";
+import { taskEvents } from "./events.js";
 import { cancelRetry, cancelRetrySubtree, defaultRetryPolicy, waitForRetry } from "./retry.js";
 import { deriveContainerStatus } from "./state.js";
 import type { AttemptContext, Transport } from "./transport.js";
@@ -416,6 +417,8 @@ export abstract class BaseFileTask extends BaseTask {
                 if (!error.retryable || (maxRetries >= 0 && retriesUsed >= maxRetries)) {
                     this.state.retrying = false;
                     this.state.retryAt = null;
+                    // 已落定为最终失败，不会再自动重试：广播给 GUI，供“修复环境后重试”的入口使用
+                    taskEvents.emit('error', { task: this, error });
                     this.settleFirst();
                     return;
                 }

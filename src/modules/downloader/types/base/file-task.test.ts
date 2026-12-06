@@ -19,7 +19,8 @@ import type { BaseFileTask } from './task.js';
 import type { AttemptContext, Transport } from './transport.js';
 import type { EngineCapability } from './capabilities.js';
 import { FeatureNotSupportedError } from './error.js';
-import type { DownloadTarget } from '../model.js';
+import { taskEvents } from './events.js';
+import type { DownloadTarget, TaskError } from '../model.js';
 
 const target: DownloadTarget = {
     kind: 'save',
@@ -66,6 +67,18 @@ class HangingTransport implements Transport {
 /** 另一个引擎的传输器（用于验证 rebind） */
 class OtherTransport extends OkTransport {
     public readonly id = 'other';
+}
+
+/** 不可重试的失败（权限被拒绝） */
+class DeniedTransport implements Transport {
+    public readonly id = 'denied';
+    public readonly capabilities: readonly EngineCapability[] = ['save'];
+
+    async run(): Promise<void> {
+        throw new DOMException('denied', 'NotAllowedError');
+    }
+
+    async abort(): Promise<void> {}
 }
 
 describe('FileTask（传输器委托）', () => {
@@ -142,5 +155,23 @@ describe('FileTask（传输器委托）', () => {
         // 引擎没变、也没有真的去跑
         expect(task.engine).toBe('fake');
         expect(task.progress.status).not.toBe('complete');
+    });
+
+    it('落定为不可重试的失败时广播 error 事件（供 GUI 提供修复入口）', async () => {
+        const task = new FileTask(null, target, new DeniedTransport());
+        const seen: { task: BaseFileTask; error: TaskError }[] = [];
+        const handler = (event: { task: BaseFileTask; error: TaskError }) => seen.push(event);
+        taskEvents.on('error', handler);
+
+        try {
+            await task.run();
+        } finally {
+            taskEvents.off('error', handler);
+        }
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0].task).toBe(task);
+        expect(seen[0].error.kind).toBe('permission');
+        expect(seen[0].error.retryable).toBe(false);
     });
 });

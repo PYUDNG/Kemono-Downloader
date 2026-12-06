@@ -5,6 +5,7 @@ import { computed, provide } from 'vue';
 import { useI18n } from 'vue-i18n';
 import TaskItem from './components/TaskItem.vue';
 import TaskConfirmDialog from './components/TaskConfirmDialog.vue';
+import TaskRecoveryDialog from './components/TaskRecoveryDialog.vue';
 import TaskMenuHost from './components/TaskMenuHost.vue';
 import { providerInjectionKey } from './utils.js';
 import { i18nKeys } from '@/i18n/utils.ts';
@@ -91,5 +92,6 @@ function back() {
     </Dialog>
 
     <TaskConfirmDialog host="detail" />
+    <TaskRecoveryDialog host="detail" />
     <TaskMenuHost host="detail" />
 </template>
