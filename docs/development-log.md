@@ -77,6 +77,13 @@
 | `npm run typecheck` / `npm run lint` | 通过 |
 | 浏览器实测 | 只读目录失败后弹「下载目录无法写入」，点「重新选择目录并重试」→ 系统目录选择器 → 选回原目录即重试失败文件；取消则提示「未更改下载目录」 |
 
+### 7. 发布 v1.12.1
+
+- 版本 bump 提交 `3585d64`（`chore: bump version to 1.12.1`），tag `v1.12.1`。
+- Release 资产 5 个齐全：`user.js` 1627859 B、`greasyfork.user.js` 1432558 B、`min.user.js` 880678 B、`meta.js` 2579 B、`script.user.js` 1432558 B。
+- **第一次**带上「自上个 tag 以来的提交清单」：正文由 `Compose release body` 拼装（构建信息 + 产物说明 + 提交列表 + GitHub 的 Full Changelog 链接）。
+- CI #8（Node 22/24）、构建 #169（main）、#170（tag）均通过。
+
 ## 2026-12-05：发布 v1.12.0（补 CI 门禁 + Release 自动变更日志）
 
 ### 1. 为什么
