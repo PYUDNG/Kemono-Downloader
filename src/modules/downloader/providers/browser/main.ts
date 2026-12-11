@@ -1,28 +1,37 @@
-import { download, Queue, saveAs } from "@/utils/main.js";
-import { BaseResourceTask, createFileTaskFactory } from "../../types/base/task.js";
+import { download, logger as globalLogger, saveAs } from "@/utils/main.js";
+import { createFileTaskFactory } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
-import { globalStorage } from "@/storage.js";
 import type { ExpandFn, Resource } from "../../types/model.js";
 import type { ProviderType } from "../../types/base/provider.js";
-import { onModuleRegistered, registerGroup } from "@/modules/settings/main.js";
+import { onModuleRegistered, registerGroup, registerItem } from "@/modules/settings/main.js";
 import i18n, { i18nKeys } from "@/i18n/main.js";
 import { computed } from "vue";
 import { createProgressThrottler } from "../../utils/throttle.js";
+import { createZipPackager, createZipTransport, getZipPackager, prepareRebindTransport } from "./zip.js";
+import { createZipEntryStore } from "./zip-store.js";
+import { getRootTask } from "../../types/base/state.js";
+import { registerRebindHooks } from "../rebind-hooks.js";
+import { browserCapabilities, browserQueue, isZipEnabled, zipEnabled } from "./common.js";
+import BoxIcon from '~icons/prime/box';
 
-const storage = globalStorage.withKeys('downloader');
 const t = i18n.global.t;
+const logger = globalLogger.withPath('downloader', 'provider', 'browser');
 
 /**
- * BrowserProvider 全局共享文件下载队列
+ * 声明本下载器在「改绑下载器」时的行为  
+ * - 被改绑走：丢弃打包暂存（`abandon`）并清掉任务上的打包标记
+ * - 改绑过来：若开启了「下载为 zip」，仍按打包交付（否则会退化成逐个下载）
  */
-const queueFile = new Queue({
-    max: Math.max(1, Number(storage.get('concurrent')) || 1),
-    sleep: 0,
+registerRebindHooks('browser', {
+    release(task) {
+        const root = getRootTask(task);
+        if (root.type !== 'resource') return;
+        getZipPackager(root)?.abandon();
+        root.state.bundled = false;
+    },
+    prepare: root => prepareRebindTransport(root),
 });
-storage.watch('concurrent', (_key, _oldVal, newVal, _remote) => queueFile.updateConfig({
-    max: Math.max(1, Number(newVal) || 1),
-}));
 
 // 设置
 const $settings = i18nKeys.$downloader.$provider.$browser.$settings;
@@ -33,6 +42,16 @@ onModuleRegistered('downloader', () => {
         index: 2,
         name: computed(() => t($settings.$label)),
     });
+
+    registerItem('downloader', [{
+        id: 'zip',
+        type: 'switch',
+        label: computed(() => t($settings.$zip.$label)),
+        caption: computed(() => t($settings.$zip.$caption)),
+        icon: BoxIcon,
+        value: zipEnabled,
+        group: 'browser',
+    }]);
 });
 
 /**
@@ -41,7 +60,7 @@ onModuleRegistered('downloader', () => {
  */
 export const browserTransport: Transport = {
     id: 'browser',
-    capabilities: ['download', 'save', 'concurrency'],
+    capabilities: browserCapabilities,
 
     /**
      * 一次传输：内存资源直接保存，网络资源经队列下载
@@ -73,7 +92,7 @@ export const browserTransport: Transport = {
             task.progress.finished = finished;
         });
 
-        await queueFile.enqueue(async () => {
+        await browserQueue.enqueue(async () => {
             // 排队期间可能已被终止：直接放弃执行
             if (task.aborted) return;
 
@@ -128,15 +147,42 @@ export default class BrowserDownloadProvider extends BaseDownloadProvider {
      * @param template 文件名模板
      * @returns 任务ID
      */
-    download(resource: Resource, expand: ExpandFn, template: string): string {
-        const task: BaseResourceTask = createResourceTask(this, {
+    async download(resource: Resource, expand: ExpandFn, template: string): Promise<string> {
+        // 未开启「下载为 zip」：与以前完全一样，逐个文件交给浏览器下载
+        if (!isZipEnabled()) {
+            const plain = createResourceTask(this, {
+                resource,
+                expand,
+                template,
+                fileTaskFactory: createFileTaskFactory(browserTransport),
+            });
+            this.tasks.push(plain);
+            this.runWithRetry(plain);
+            return plain.id;
+        }
+
+        // 开启后：字节先写进暂存，整棵树全部成功时再打成一个 zip 交付
+        const store = await createZipEntryStore();
+        const packager = createZipPackager(store);
+        const transport = createZipTransport(packager, browserQueue, browserCapabilities);
+        const task = createResourceTask(this, {
             resource,
             expand,
             template,
-            fileTaskFactory: createFileTaskFactory(browserTransport),
+            fileTaskFactory: createFileTaskFactory(transport),
         });
+        task.state.bundled = true;
+        packager.attach(task);
         this.tasks.push(task);
-        this.runWithRetry(task);
+
+        // 全部落定后再检查一次（叶子自己的落定检查发生在每次尝试结束时）
+        void this.runWithRetry(task)
+            .then(() => packager.maybeAutoSave())
+            .catch(err => {
+                logger.simple('Error', 'zip download failed to settle');
+                logger.asLevel('Error', err);
+            });
+
         return task.id;
     }
 }

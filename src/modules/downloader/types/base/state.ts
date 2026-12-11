@@ -35,6 +35,9 @@ export function deriveContainerStatus(
     // 容器自身 expand 失败（不能因为 0 子任务就判成 complete）
     if (state.phase === 'failed' || state.error) return 'error';
 
+    // 收尾工作（例如把文件打包成一个压缩包）：语义由下载器决定，框架只负责呈现
+    if (state.finalizing) return 'finalizing';
+
     if (state.phase === 'init') return 'init';
     if (state.phase === 'expanding') return 'ongoing';
 
@@ -54,6 +57,30 @@ export function deriveContainerStatus(
     if (children.some(child => child.progress.status === 'paused')) return 'paused';
 
     return 'complete';
+}
+
+/**
+ * 取任务树的根任务
+ * @param task 任务
+ */
+export function getRootTask(task: TaskLike): TaskLike {
+    let node: TaskLike = task;
+    while (node.parent) node = node.parent;
+    return node;
+}
+
+/**
+ * 任务（或它所在的下载任务）是否正在「打包成一个文件交付」  
+ * 只看根任务上的标记：子任务自己没有这个标记，但同样不能改绑
+ * @param task 任务
+ */
+export function isBundledDelivery(task: TaskLike): boolean {
+    let node: TaskLike | null = task;
+    while (node) {
+        if (node.state.bundled) return true;
+        node = node.parent ?? null;
+    }
+    return false;
 }
 
 /**
@@ -165,3 +192,4 @@ export function outcomeUnitsOf(target: TaskLike): TaskLike[] {
     for (const child of target.subTasks) collectFailedContainers(child, units);
     return units.length > 0 ? units : [target];
 }
+

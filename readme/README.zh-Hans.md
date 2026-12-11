@@ -2,6 +2,8 @@
 
 [English](/readme/README.en.md) [简体中文](/readme/README.zh-Hans.md) [繁體中文](/readme/README.zh-Hant.md)
 
+
+
 一个现代化的Pawchive/Kemono下载器用户脚本，提供美观的UI界面、多种下载器和高度自定义功能。
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
@@ -23,6 +25,7 @@
 - 多站点支持：Pawchive、Kemono
 - 批量下载支持
 - 多种下载器选择：浏览器内置下载器、File System API、Aria2
+- 浏览器内置下载器支持把一次下载打包成一个 zip 文件（保留自定义目录结构，适合手机等无法直接建目录的设备）
 - 智能文件名处理
 - 下载进度显示
 - 下载任务管理
@@ -40,6 +43,17 @@
 - 自动化的构建流程
 - 开发服务器支持HTTPS
 
+## 截图
+
+
+![](https://p.sda1.dev/34/4aa5ba397b7625bb8af8f32ca9c6943c/%E7%AE%80%E4%B8%AD-PostsSelector_v3.jpg)
+![](https://p.sda1.dev/34/2a19ddc6580dc049db5dfb7a2a3082ab/%E7%AE%80%E4%B8%AD-Manager_v3.jpg)
+![](https://p.sda1.dev/34/56ad95997aeaed0e6be3522300be0a85/%E7%AE%80%E4%B8%AD-Settings_v3.jpg)
+
+
+
+
+
 ## 🏗️ 架构说明
 
 脚本核心与具体网站解耦，通过两层抽象适配任意网站：
@@ -49,11 +63,8 @@
 
 目前已经实现 Pawchive 与 Kemono 两个站点 adapter。基于该架构，理论上可以扩展支持任意网站。
 
-## 截图
 
-![](https://p.sda1.dev/34/4aa5ba397b7625bb8af8f32ca9c6943c/%E7%AE%80%E4%B8%AD-PostsSelector_v3.jpg)
-![](https://p.sda1.dev/34/2a19ddc6580dc049db5dfb7a2a3082ab/%E7%AE%80%E4%B8%AD-Manager_v3.jpg)
-![](https://p.sda1.dev/34/56ad95997aeaed0e6be3522300be0a85/%E7%AE%80%E4%B8%AD-Settings_v3.jpg)
+
 
 ## 🚀 快速开始
 
@@ -207,6 +218,8 @@ commit消息示例：
 
 以上commit消息仅作示例。实际commit中，对于如此多的更新内容，应当尽量分多次commit提交
 
+
+
 ## 📄 许可证
 
 本项目采用 [GPL-3.0](https://spdx.org/licenses/GPL-3.0-or-later.html) 许可证。
@@ -221,6 +234,7 @@ commit消息示例：
 - [Vite](https://vitejs.dev/) - 下一代前端构建工具
 - [Tampermonkey](https://www.tampermonkey.net/) - 流行的用户脚本管理器
 - [Violentmonkey](https://violentmonkey.github.io/) - 开源的用户脚本管理器
+
 
 ## ✉️ 问题与反馈
 

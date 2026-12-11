@@ -89,6 +89,8 @@ export abstract class BaseTask {
         retrying: false,
         disposed: false,
         dropped: [],
+        finalizing: null,
+        bundled: false,
     });
 
     public abstract get progress(): Readonly<Progress>;
@@ -613,6 +615,16 @@ export class BaseResourceTask extends BaseTask {
      * 通过 `toRaw(this)` 访问，避免实例被意外放进 reactive 容器时 computed 被解包
      */
     private readonly _progress: ComputedRef<Progress> = computed<Progress>(() => {
+        // 收尾工作（例如打包成 zip）由下载器自行维护进度，直接透出；取消优先于收尾
+        const finalizing = this.state.finalizing;
+        if (finalizing && this.state.intent !== 'abort') {
+            return {
+                status: 'finalizing',
+                total: finalizing.total,
+                finished: finalizing.finished,
+            };
+        }
+
         const status = deriveContainerStatus(this.state, this.subTasks);
         const ready = this.state.phase === 'ready';
         return {
@@ -1073,3 +1085,4 @@ function buildDownloadTarget(
         ...(file.kind === 'download' ? { url: file.url } : { data: file.data }),
     };
 }
+

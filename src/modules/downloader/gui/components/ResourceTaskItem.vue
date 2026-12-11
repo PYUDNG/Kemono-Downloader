@@ -4,6 +4,7 @@ import BaseTaskItem from './BaseTaskItem.vue';
 import { downloaderUI } from '../store.js';
 import { i18nKeys } from '@/i18n/utils.js';
 import { useTaskActions } from '../composables/useTaskActions.js';
+import { stringifyBytes } from '@/utils/main.js';
 import type { TaskLike } from '../../types/model.js';
 
 const { t } = useI18n();
@@ -29,8 +30,12 @@ const { loading, abort, remove, restart, pause, unpause, retry } = useTaskAction
 /**
  * 适配Progress类型的数值转字符串：当数值为-1时，展示“未知”；其余数值展示原值的字符串表示
  * @param num 进度数值
+ * @param formatter 数值不为-1时，将数值转化为字符串的方法；不提供时，调用该数值的.toString方法
  */
-const toProgressString = (num: number) => num > -1 ? num.toString() : t($common.$unknown);
+const toProgressString = (num: number, formatter?: (num: number) => string) =>
+    num > -1 ?
+        formatter ? formatter(num) : num.toString() :
+        t($common.$unknown);
 
 /**
  * 用户查看任务详情
@@ -64,17 +69,26 @@ function detail(_e: PointerEvent, task: TaskLike) {
 
         <!-- 副标题-进度文本插槽 -->
         <template #progress>
-            <span>{{
-                t($resource.$caption, {
-                    total: toProgressString(task.progress.total),
-                    finished: toProgressString(task.progress.finished),
+            <!-- 收尾工作（如打包成 zip）：按字节显示处理进度 -->
+            <span v-if="task.state.finalizing">{{
+                t($resource.$captionFinalizing, {
+                    finished: toProgressString(task.progress.finished, stringifyBytes),
+                    total: toProgressString(task.progress.total, stringifyBytes),
                 })
             }}</span>
-            <span v-if="task.subTasks.some(t => t.progress.status === 'aborted')">{{
-                t($resource.$captionAborted, {
-                    aborted: task.subTasks.filter(t => t.progress.status === 'aborted').length
-                })
-            }}</span>
+            <template v-else>
+                <span>{{
+                    t($resource.$caption, {
+                        total: toProgressString(task.progress.total),
+                        finished: toProgressString(task.progress.finished),
+                    })
+                }}</span>
+                <span v-if="task.subTasks.some(t => t.progress.status === 'aborted')">{{
+                    t($resource.$captionAborted, {
+                        aborted: task.subTasks.filter(t => t.progress.status === 'aborted').length
+                    })
+                }}</span>
+            </template>
         </template>
     </BaseTaskItem>
 </template>

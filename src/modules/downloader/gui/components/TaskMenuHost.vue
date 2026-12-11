@@ -17,8 +17,10 @@ import { taskMenu, type TaskMenuHost } from '../task-menu.js';
 import { canRebind as canRebindTask, providerInjectionKey } from '../utils.js';
 import { currentEngine, getTransport, rebindTask } from '../../engine.js';
 import { canRebindWith, type BaseFileTask } from '../../types/base/task.js';
+import { getZipPackager } from '../../providers/browser/zip.js';
 import RefreshIcon from '~icons/prime/refresh'
 import FolderIcon from '~icons/prime/folder'
+import BoxIcon from '~icons/prime/box'
 import TrashIcon from '~icons/prime/trash'
 import PrimeCopy from '~icons/prime/copy'
 
@@ -61,6 +63,23 @@ const recoveryEntry = computed(() => {
 
     const action = getTransport(leaf.engine)?.recover?.(leaf as BaseFileTask, error);
     return action ? { action, engine: leaf.engine, kind: error.kind } : null;
+});
+
+/**
+ * 「打包成 zip」的手动入口  
+ * 只出现在根任务上（一次下载动作产出一个压缩包），用于「有文件失败时不自动打包，但我想先拿走已成功的部分」
+ */
+const zipExport = computed(() => {
+    const current = task.value;
+    if (!current || current.type !== 'resource' || current.parent !== null) return null;
+
+    const packager = getZipPackager(current);
+    if (!packager?.canExport) return null;
+
+    return {
+        packager,
+        label: t(packager.exported ? $common.$repackArchive : $common.$packArchive),
+    };
 });
 
 const abortFilesSupported = computed(() => task.value ? supports(task.value, 'abortFiles') : false);const abortFiles = makeStorageRef('abortFiles', storage);
@@ -178,6 +197,17 @@ const menuButtons = computed<CustomMenuItem[]>(() => {
             icon: RefreshIcon,
             command() {
                 requestConfirm('rebind');
+            },
+        });
+    }
+
+    if (zipExport.value) {
+        items.unshift({
+            label: zipExport.value.label,
+            icon: BoxIcon,
+            command() {
+                const entry = zipExport.value;
+                if (entry) run(() => entry.packager.exportNow());
             },
         });
     }

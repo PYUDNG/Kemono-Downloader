@@ -36,6 +36,33 @@ export function getFilenameTemplate(siteId?: string): string {
 }
 
 /**
+ * 文件名非法字符与对应的全角字符映射表  
+ * 目前只有 windows 版本，MacOS 与 Linux 待补充  
+ * 文件命名模板与 zip 文件名共用这一套规则，避免两处漂移
+ */
+const FILENAME_REPLACEMENTS: Readonly<Record<string, string>> = {
+    '<': '＜',
+    '>': '＞',
+    ':': '：',
+    '"': '＂',
+    '/': '／',
+    '\\': '＼',
+    '|': '｜',
+    '?': '？',
+    '*': '＊',
+};
+
+/**
+ * 把文件名中不能保存的字符转成全角字符
+ * @param value 原始文本
+ */
+export function sanitizeFilename(value: string): string {
+    let result = value;
+    for (const [char, repl] of Object.entries(FILENAME_REPLACEMENTS)) result = result.replaceAll(char, repl);
+    return result;
+}
+
+/**
  * 为一个文件，根据其祖先资源meta链和用户设置的文件名模板构建文件名（路径）
  * @param metaChain 祖先资源meta链（root在前，最近一层在后），键查找"就近优先"
  * @param file 文件信息（用于`Name`/`Base`/`Ext`等键）
@@ -77,21 +104,6 @@ export function constructFilename(
     );
 
     // 模板数据转字符串，并将文件名非法字符转全角
-    /**
-     * 文件名非法字符与对应的全角字符映射表  
-     * 目前只有windows版本，MacOS和Linux待补充
-     */
-    const replacements: Readonly<Record<string, string>> = {
-        '<': '＜',
-        '>': '＞',
-        ':': '：',
-        '"': '＂',
-        '/': '／',
-        '\\': '＼',
-        '|': '｜',
-        '?': '？',
-        '*': '＊',
-    };
     // 记录数值型键（后续全角转换会把值转为字符串，零填充需要区分数值型token）
     const numericKeys = new Set(
         Object.entries(templateData)
@@ -99,12 +111,7 @@ export function constructFilename(
             .map(([key]) => key),
     );
     Object.entries(templateData).forEach(([key, val]) => {
-        if (val !== undefined && val !== null) {
-            for (const [char, repl] of Object.entries(replacements)) {
-                val = val.toString().replaceAll(char, repl);
-            }
-            templateData[key] = val;
-        }
+        if (val !== undefined && val !== null) templateData[key] = sanitizeFilename(val.toString());
     });
 
     // 合成文件名字符串

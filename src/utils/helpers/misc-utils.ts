@@ -266,8 +266,11 @@ export async function saveAs(
     });
     a.click();
 
-    // 释放Blob URL
-    setTimeout(() => URL.revokeObjectURL(url));
+    // 释放Blob URL  
+    // 不能立刻释放：浏览器是异步读取 Blob 内容的，几 MB 以上的 Blob（尤其由文件句柄支撑的复合 Blob）
+    // 会在下一个宏任务之后才读够数据，提前 revoke 会让下载以 `SERVER_BAD_CONTENT` 中断、磁盘上什么也不留。
+    // 这里保留一段时间再释放；页面关闭时浏览器也会一并回收。
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export class TypedBroadcastChannel<T> {

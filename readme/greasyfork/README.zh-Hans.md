@@ -21,6 +21,7 @@
 - 多站点支持：Pawchive、Kemono
 - 批量下载支持
 - 多种下载器选择：浏览器内置下载器、File System API、Aria2
+- 浏览器内置下载器支持把一次下载打包成一个 zip 文件（保留自定义目录结构，适合手机等无法直接建目录的设备）
 - 智能文件名处理
 - 下载进度显示
 - 下载任务管理
@@ -40,9 +41,17 @@
 
 ## 截图
 
+
 ![](https://p.sda1.dev/34/4aa5ba397b7625bb8af8f32ca9c6943c/%E7%AE%80%E4%B8%AD-PostsSelector_v3.jpg)
 ![](https://p.sda1.dev/34/2a19ddc6580dc049db5dfb7a2a3082ab/%E7%AE%80%E4%B8%AD-Manager_v3.jpg)
 ![](https://p.sda1.dev/34/56ad95997aeaed0e6be3522300be0a85/%E7%AE%80%E4%B8%AD-Settings_v3.jpg)
+
+
+
+
+
+
+
 
 ## 📄 许可证
 
@@ -58,6 +67,7 @@
 - [Vite](https://vitejs.dev/) - 下一代前端构建工具
 - [Tampermonkey](https://www.tampermonkey.net/) - 流行的用户脚本管理器
 - [Violentmonkey](https://violentmonkey.github.io/) - 开源的用户脚本管理器
+
 
 ## ✉️ 问题与反馈
 

@@ -109,7 +109,7 @@ defineSlots<{
  * @param num 进度数值
  */
 const toProgressString = (num: number) => num > -1 ? num.toString() : t($common.$unknown);
-const { statusView, hasPercentage, percent, errorText, errorTooltip, retryLabel, droppedHint, droppedTooltip } = useTaskView(task);
+const { statusView, statusText, hasPercentage, percent, errorText, errorTooltip, retryLabel, droppedHint, droppedTooltip } = useTaskView(task);
 const progress = computed(() => Object.assign({
     color: statusView.value.color,
     percentage: percent.value,
@@ -266,7 +266,7 @@ function openMenu(e: Event): void {
                         <span class="mr-3">
                             <!-- 副标题-状态文本插槽 -->
                             <slot name="status" :task="task">
-                                {{ t($common + '.' + task.progress.status) }}
+                                {{ statusText }}
                             </slot>
                         </span>
                         <span v-if="retryLabel" class="mr-3 text-primary">

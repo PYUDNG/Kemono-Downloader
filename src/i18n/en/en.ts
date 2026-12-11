@@ -141,7 +141,8 @@ export default {
                 ongoing: 'Downloading',
                 complete: 'Completed',
                 aborted: 'Aborted',
-                error: 'Error'
+                error: 'Error',
+                finalizing: 'Finalizing'
             },
             "task-component": {
                 common: {
@@ -154,6 +155,9 @@ export default {
                     complete: 'Completed',
                     aborted: 'Aborted',
                     error: 'Error',
+                    finalizing: 'Finalizing',
+                    "pack-archive": 'Package finished files as zip',
+                    "repack-archive": 'Rebuild zip archive',
                     "title-nodata": 'Waiting for task information',
                     "caption-nodata": 'service: {service}, creator id: {creatorId}, post id: {postId}',
                     pause: 'Pause',
@@ -247,6 +251,7 @@ export default {
                 resource: {
                     caption: '{total} items total, {finished} downloaded',
                     "caption-aborted": ', {aborted} aborted',
+                    "caption-finalizing": 'Processing {finished} / {total}',
                 },
                 "resource-types": {
                     post: 'Post',
@@ -379,6 +384,30 @@ Each site adapter provides as many of these variables as possible; the site-spec
             browser: {
                 settings: {
                     label: 'Downloader: Browser Built-in',
+                    zip: {
+                        label: 'Download as a zip file',
+                        caption: 'Package everything from this download into a single zip file, keeping the folder structure produced by the filename template. Contents are staged in browser storage first, so very large collections are better downloaded post by post',
+                        packing: 'Building zip archive',
+                        toast: {
+                            saved: {
+                                title: 'Zip archive saved',
+                                message: 'Saved as {name}',
+                                "message-with-skipped": 'Saved as {name} ({count} unsuccessful file(s) skipped)',
+                            },
+                            failed: {
+                                title: 'Failed to build zip archive',
+                                message: 'Could not build the zip archive ({reason})',
+                            },
+                            "too-large": {
+                                title: 'Failed to build zip archive',
+                                message: 'The archive is too large (limit about 2 GB); please download fewer posts at a time',
+                            },
+                            incomplete: {
+                                title: '{count} file(s) did not succeed',
+                                message: 'You can package the finished files from the task\'s "More" menu',
+                            },
+                        },
+                    },
                 }
             },
             fsa: {

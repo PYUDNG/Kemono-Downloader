@@ -9,7 +9,7 @@ import AppTaskDetail from './gui/app-taskdetail.vue';
 import { computed, markRaw, reactive, watch } from "vue";
 import FilenameHelpComp from "./gui/setting-help/Filename.vue";
 import ProviderHelpComp from "./gui/setting-help/Provider.vue";
-import { BaseDownloadProvider } from "./types/base/provider.js";
+import { BaseDownloadProvider, PROVIDER_ORDER } from "./types/base/provider.js";
 import { featureSupported } from "./types/base/capabilities.js";
 import type { Feature } from "./types/base/capabilities.js";
 import type { ProviderType } from "./types/base/provider.js";
@@ -58,10 +58,13 @@ registerModule({
         props: {
             optionLabel: 'label',
             optionValue: 'value',
-            options: computed(() => Object.keys(providers).map(name => ({
-                label: t($settings.$provider.$options + '.' + name),
-                value: name,
-            }))),
+            // 顺序由 PROVIDER_ORDER 决定：ESM 命名空间的键按字母序枚举，直接用 Object.keys 会把 aria2 排到最前
+            options: computed(() => PROVIDER_ORDER
+                .filter(name => name in providers)
+                .map(name => ({
+                    label: t($settings.$provider.$options + '.' + name),
+                    value: name,
+                }))),
         },
         value: makeStorageRef('provider', storage, true, false),
         group: 'regular',
@@ -271,7 +274,8 @@ export function showUI(tab?: TabBucket) {
  */
 export const downloadState = computed<'none' | 'downloading' | 'paused'>(() => {
     const tasks = provider.tasks;
-    if (tasks.some(t => ['init', 'queue', 'ongoing'].includes(t.progress.status) || hasPendingRetry(t))) return 'downloading';
+    // `finalizing` 是下载结束后的收尾工作（如打包成 zip），同样属于「正在忙」，不应放行关闭页面
+    if (tasks.some(t => ['init', 'queue', 'ongoing', 'finalizing'].includes(t.progress.status) || hasPendingRetry(t))) return 'downloading';
     if (tasks.some(t => t.progress.status === 'paused')) return 'paused';
     return 'none';
 });

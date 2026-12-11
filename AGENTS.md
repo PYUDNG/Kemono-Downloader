@@ -54,7 +54,7 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
    因此任何 PrimeVue 弹层（Dialog / Menu / Popover / Toast）都必须 `append-to` 到 **shadow 内的元素**，否则会脱离样式作用域（表现为透明背景、原生列表样式、hover 变蓝）。
 
 2. **容器状态是派生的，不要手写**
-   叶子自己写 `progress.status`；容器状态一律由 `deriveContainerStatus(state, children)` 计算（`types/base/state.ts`），优先级：取消 > 自身展开失败 > init/expanding > 暂停 > 未开始 > 有活动子任务 > 有错误 > 全部完成。不要在别处给容器写状态。
+   叶子自己写 `progress.status`；容器状态一律由 `deriveContainerStatus(state, children)` 计算（`types/base/state.ts`），优先级：取消 > 自身展开失败 > 收尾中（`state.finalizing`）> init/expanding > 暂停 > 未开始 > 有活动子任务 > 有错误 > 全部完成。不要在别处给容器写状态。
 
 3. **错误只有一个形状**
    所有异常先经 `classifyError()` 变成 `TaskError { kind, retryable, httpStatus, retryAfterMs, message }`。判断“能不能重试”只看 `retryable`；`kind` 只用于文案与退避延迟。
@@ -76,6 +76,13 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 8. **“能不能修”只有传输层说了算**
    传输失败后，如果用户能就地修好环境（例如 FSA 重新选一次下载目录），由 `Transport.recover(task, error)` 返回 `TaskRecovery`；文件任务落定为最终失败时 `taskEvents` 广播，GUI（`TaskRecoveryDialog`）据此提示并提供「修复后重试」，右键菜单复用同一个动作。**不要**在 GUI 里写“如果是 fsa 且错误是 permission 就……”，也不要拿 `retryFailed()` 当修复后的重试入口——权限/文件系统错误本身是 `retryable: false`，一键重试默认会跳过它们。
 
+9. **「打包成 zip」只属于浏览器内置下载器**
+   zip 是 browser provider 内部的功能（设置项 `providerSettings.browser.zip`，默认关），**不是**跨引擎能力：`fsa` 本来就能建目录、`aria2` 在服务端下载拿不到字节。不要把它提升成 `EngineCapability` / `Feature`，也不要往 `Transport` 上加通用方法。
+   - 框架侧只有**通用**的收尾阶段：`TaskRuntimeState.finalizing = { label, total, finished }`，非空时容器状态派生为 `'finalizing'`（`deriveContainerStatus`），根任务的派生 `progress` 直接透出它的字节进度。语义与文案由下载器决定（zip 的文案是「正在生成压缩包」），`packing` 这个词只出现在浏览器下载器内部。
+   - 交付只发生在**整棵树全部成功**时；有文件失败时不自动产出，改由任务的「更多」(⋯) 菜单手动打包已成功的部分（部分包）。手动入口在「下载中（部分已完成）」时可用；**取消/移除后不提供入口，并会 `abandon()` 丢弃暂存**（传输层 `abort` 里按「根任务 `intent === 'abort'`」判断，单个文件停止不影响）；全部成功交付后入口消失（条目已清空，这是设计）。重新下载会通过 `createWriter` 重新启用打包并取消该条目的清理计时。
+   - 改绑策略：**根任务可以整棵树改绑**（确认框已提示进度会丢失；`rebindTask` 会调用该下载器注册的 `release` 钩子——浏览器实现里 `packager.abandon()` 丢弃暂存并清掉 `state.bundled`——之后按新下载器逐个下载）；**子任务不提供改绑入口**（单独换掉一个文件会让交付物悄悄缺内容）。
+   - **改绑时的交付方式由下载器自己声明**：`providers/rebind-hooks.ts` 提供 `registerRebindHooks(engine, { release?, prepare? })`，browser 在 `main.ts` 里注册（`prepare` 按 zip 开关返回打包传输器）。`engine.rebindTask()` 只按引擎 id 查钩子，**禁止在 engine 里写 `if (engine === 'browser')`** 这类分支。同理，主框架里"产物作为单个文件交付"用中性名 `state.bundled` / `isBundledDelivery()`，不要叫 zipping。
+
 ## 常见陷阱
 
 | 陷阱 | 说明 |
@@ -91,6 +98,10 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 | 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
 | 本地 Node 版本高于 CI | 代码与测试用了 `Promise.withResolvers`（Node 22+）。CI 曾配 Node 20，结果 `lint`/`typecheck` 全过、`test` 全挂。改 CI 的 `node-version` 时别低于 `package.json` 的 `engines` |
 | `queryPermission` 是 `granted` 就以为能写 | 授权记录不等于磁盘可写（卷只读、目录被移走、系统授权被收回）。`fsaTransport.run` 在 `fetch` 之前用 `verifyDirectoryWritable()` 往目标目录写 1 字节探测文件再删除，失败即判本次任务不可写；不要退回“只查权限” |
+| zip 暂存要用脚本专属命名空间 | OPFS 用 `kemono-downloader/zip-staging/<会话id>/`、IndexedDB 用 `kemono-downloader.provider.browser.zip`，不要用裸名字，避免和站点代码或其它脚本抢 |
+| 打包成功后不清暂存 | 全部成功交付后清空条目表，但**延迟 10 分钟再逐条 `store.delete(key)`**——交给浏览器的 Blob 由暂存文件支撑、浏览器异步读取，删早了下载会以 `SERVER_BAD_CONTENT` 中断（0 字节）。`store.dispose()` 会清空**整个会话**，只能用于 `pagehide`/旧会话清理，不能按任务调用 |
+| 用 `arrayBuffer()` 处理 zip 条目 | 条目内容可能来自 OPFS 文件，必须 `blob.stream()` 逐块算 CRC/写入，不要整体读进内存 |
+| 打包进度用 toast 表达 | 进度写 `root.state.finalizing = { label, total, finished }`，由派生状态与进度条呈现；toast 只用于「已保存 / 失败 / 有文件未成功」这类结果通知 |
 | 直接改 `README.md` / `readme/` | 这些是 `README.src.md` 的生成物，改源文件后跑 `npm run readme` |
 
 ## 编码规范

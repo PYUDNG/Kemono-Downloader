@@ -217,3 +217,44 @@ describe('task state regression', () => {
         expect(firstError(task)).toBeNull();
     });
 });
+
+describe('finalizing（下载后的收尾阶段）', () => {
+    beforeEach(() => {
+        globalStorage.withKeys('downloader').set('autoRetry', 0);
+    });
+
+    it('收尾进度覆盖派生状态与进度数值', async () => {
+        const task = makeTask({
+            fileTaskFactory: (parent, target) => new OkFileTask(parent, target),
+        });
+        await task.init;
+        await task.run();
+        expect(task.progress.status).toBe('complete');
+
+        task.state.finalizing = { label: '打包中', total: 200, finished: 50 };
+        expect(task.progress.status).toBe('finalizing');
+        expect(task.progress.total).toBe(200);
+        expect(task.progress.finished).toBe(50);
+
+        task.state.finalizing = { label: '打包中', total: 200, finished: 200 };
+        expect(task.progress.finished).toBe(200);
+
+        // 收尾结束后回到派生状态
+        task.state.finalizing = null;
+        expect(task.progress.status).toBe('complete');
+        expect(task.progress.total).toBe(1);
+    });
+
+    it('取消优先于收尾阶段', async () => {
+        const task = makeTask({
+            fileTaskFactory: (parent, target) => new OkFileTask(parent, target),
+        });
+        await task.init;
+        await task.run();
+
+        task.state.finalizing = { label: '打包中', total: 10, finished: 1 };
+        await task.abort(false);
+        expect(task.progress.status).toBe('aborted');
+    });
+});
+

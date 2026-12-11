@@ -2,34 +2,37 @@
 
 [English](/readme/README.en.md) [简体中文](/readme/README.zh-Hans.md) [繁體中文](/readme/README.zh-Hant.md)
 
-A modern Pawchive/Kemono downloader userscript featuring a beautiful UI, multiple downloaders, and extensive customization options.
+
+
+A modern Pawchive/Kemono downloader userscript that provides a beautiful UI interface, multiple downloaders, and highly customizable features.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vue.js)](https://vuejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-7.1-646cff?logo=vite)](https://vitejs.dev/)
 
-> If you encounter any errors or have feature suggestions, feel free to [open an issue](https://github.com/PYUDNG/Kemono-Downloader/issues) for discussion.
+> If you encounter errors or have feature suggestions, feel free to [open an issue](https://github.com/PYUDNG/Kemono-Downloader/issues) to discuss and resolve them together
 
 ## ✨ Features
 
 ### 🎨 Modern Interface
 - Modern UI design based on PrimeVue and Tailwind CSS
-- Responsive layout supporting desktop and mobile devices
-- Dark/Light theme support
+- Responsive layout, supporting desktop and mobile
+- Dark/light theme support
 - Multi-language support
 
 ### 📥 Download Features
 - Multi-site support: Pawchive, Kemono
 - Batch download support
-- Multiple downloader options
-- Intelligent filename handling
+- Multiple downloader options: browser built-in downloader, File System API, Aria2
+- The browser built-in downloader supports packaging a single download session into one zip file (preserving custom directory structure, suitable for devices such as phones that cannot create directories directly)
+- Smart filename handling
 - Download progress display
 - Download task management
 
 ### ⚙️ Custom Settings
 - Customization for different downloaders
-- Custom filenames (supports directory structure creation)
+- Custom filenames (support for creating directory structures)
 
 ### 🔧 Technical Features
 - Modular architecture design
@@ -37,34 +40,41 @@ A modern Pawchive/Kemono downloader userscript featuring a beautiful UI, multipl
 - Modern Vue 3 Composition API
 - Unit testing (Vitest) and code quality checks (ESLint)
 - GitHub Actions automated build and release
-- Automated build pipeline
-- Development server with HTTPS support
-
-## 🏗️ Architecture
-
-The script core is decoupled from any specific website, adapting to arbitrary sites through two abstraction layers:
-
-1. **Site Adapter**: each supported website is implemented as an adapter, handling page detection (URL matching & lifecycle), resource extraction, and download intent submission;
-2. **Download Provider**: delivers download intents to the user, currently offering the built-in browser downloader, File System API, and Aria2.
-
-Pawchive and Kemono adapters are implemented so far. Based on this architecture, support for arbitrary websites can theoretically be added.
+- Automated build process
+- Development server supports HTTPS
 
 ## Screenshots
 
-![](https://p.sda1.dev/32/d5fa056e2fc167000bb0f27d5f1c2bf7/PostsSelector.png)
-![](https://p.sda1.dev/31/55a983d7d8e4c7957e9cbbb02068c23c/Manager.jpg)
-![](https://p.sda1.dev/31/d922777e076a727ec4dc32944c3fb941/Settings.jpg)
+![](https://p.sda1.dev/34/0830a093f7f0e016a95552b862241549/English-PostsSelector_v3.jpg)
+![](https://p.sda1.dev/34/0d49ddc1b456830062e2f2367f3af4f4/English-Manager_v3.jpg)
+![](https://p.sda1.dev/34/e96c5ba54ec3dc6894541b80466ca534/English-Settings_v3.jpg)
+
+
+
+
+
+## 🏗️ Architecture Overview
+
+The script core is decoupled from specific websites and adapts to any website through two layers of abstraction:
+
+1. **Site Adapter**: Each supported website implements an adapter, responsible for page recognition (URL matching and lifecycle), resource extraction, and submitting download intents;
+2. **Download Provider**: Responsible for actually delivering download intents to users. Currently provides three download methods: browser built-in, File System API, and Aria2.
+
+Two site adapters, Pawchive and Kemono, have currently been implemented. Based on this architecture, it is theoretically possible to extend support to any website.
+
+
+
 
 ## 🚀 Quick Start
 
-### Direct Installation (Suitable for Most Users)
-You can install using any of the following methods:
+### Direct Installation and Use (Suitable for Most Users)
+You can choose either of the following installation methods
 - [Github Release](https://github.com/PYUDNG/Kemono-Downloader/releases)
 - [Greasyfork](https://greasyfork.org/scripts/570258)
 
-### Build from Source
+### Build It Yourself
 #### Environment Requirements
-> This project uses npm as the package manager for development; please try other package managers on your own.
+> This project uses npm as the package manager for development; please try other package managers at your own discretion
 - Node.js 18+
 - npm or yarn
 
@@ -97,23 +107,21 @@ npm run build
 yarn build
 ```
 
-#### Installing the Userscript
+#### Install the Userscript
 
-After the build completes, a `kemono-downloader.(min|greasyfork)?.user.js` file will be generated in the `/dist/` directory. You can install it by following these steps:
-- Open any build artifact and copy all the code content
+After the build is complete, a `kemono-downloader.(min|greasyfork)?.user.js` file will be generated in the project's `/dist/` directory. You can install it through the following steps:
+- Open any build artifact and copy all of its code content
 - Install the Tampermonkey or Violentmonkey browser extension
-- Click "Add New Script" in the extension manager
-- Paste the generated userscript content
-
-## 📁 Project Structure
+- Click "Add new script" in the extension manager
+- Paste the userscript content generated by the build## 📁 Project Structure
 
 ```
 kemono-downloader/
 ├── src/
 │   ├── components/         # Shared Vue components (DownloadButton/ListItem/TabLayout)
-│   ├── modules/            # Internal script modules (settings/api/downloader/debugging/self)
-│   ├── sites/              # Site adapter layer (pluggable, extensible to any website)
-│   │   ├── types.ts        # Generic Site contract (hosts/modules/resolve/expand)
+│   ├── modules/            # Internal script feature modules (settings/api/downloader/debugging/self)
+│   ├── sites/              # Site adapter layer (pluggable extension for any website)
+│   │   ├── types.ts        # Common Site contract (hosts/modules/resolve/expand)
 │   │   ├── main.ts         # Site registry and detectSite
 │   │   ├── kemono.ts       # Kemono site adapter
 │   │   ├── pawchive.ts     # Pawchive site adapter
@@ -129,7 +137,9 @@ kemono-downloader/
 ├── package.json            # Project configuration
 ├── vite.config.ts          # Vite configuration
 └── tsconfig.json           # TypeScript configuration
-```## 🛠️ Tech Stack
+```
+
+## 🛠️ Tech Stack
 
 - **Frontend Framework**: Vue 3 + TypeScript
 - **Build Tool**: Vite
@@ -140,7 +150,7 @@ kemono-downloader/
 - **Internationalization**: vue-i18n
 - **Utility Libraries**: mitt, uuid, dedent
 
-## 📦 Build & Deployment
+## 📦 Build and Deployment
 
 ### Development Testing
 ```bash
@@ -152,18 +162,18 @@ npm run dev
 npm run build
 ```
 
-The production build output will be created in `/dist/`
+The production build artifacts will be created in `/dist/`
 
-## 🤝 Contribution Guide
+## 🤝 Contributing Guide
 
-You can contribute to this project by submitting Issues and Pull Requests.
+You can participate in this project by submitting Issues and Pull Requests
 
-### Submitting an Issue
+### Submitting Issues
 - Describe the problem or feature request clearly
 - Provide reproduction steps
 - Include relevant screenshots or logs
 
-### Submitting a Pull Request
+### Submitting Pull Requests
 1. Fork the project repository
 2. Create a feature branch
 3. Commit your code changes
@@ -171,29 +181,29 @@ You can contribute to this project by submitting Issues and Pull Requests.
 5. Create a Pull Request
 
 ### PR Guidelines
-#### Code Standards
+#### Code Guidelines
 This project has no strict code style requirements, but please ensure your code at least:
-- Contains appropriate comments
+- Retains appropriate comments
 - Passes TypeScript type checking
 
-#### Commit Standards
-Each commit can contain multiple updates, and each update should be written as a list item.  
-Each update should start with an update type at the beginning of the list item, separated by an English colon and a space (`: `):
-| Update Type     | Description                                          |
-| :-------------- | :--------------------------------------------------- |
-| `feat`          | New feature added                                    |
-| `improvement`   | Improvement to existing features                     |
-| `code`          | No functional changes, only code (including comments) modifications (code optimization, etc.) |
-| `performance`   | No functional changes, only performance improvements |
-| `bug fix`       | Bug fixes                                            |
-| `i18n`          | No code changes, only language pack updates          |
-| `maintainence`  | Other updates without code changes, such as: TODO list updates, dependency updates, etc. |
-| `refactor`      | No functional changes, complete code rewrite (refactoring) |
+#### Commit Guidelines
+Each commit may contain multiple updates, and each update should be written as a list item  
+Each update should indicate its type at the beginning of the list item, separated by an English colon followed by a space (`: `):
+| Update Type    | Description                                                       |
+| :------------- | :---------------------------------------------------------------- |
+| `feat`         | New feature addition                                              |
+| `improvement`  | Improvement to existing features                                  |
+| `code`         | No functional change, only code (including comments) modifications (code optimization, etc.) |
+| `performance`  | No functional change, only performance improvements               |
+| `bug fix`      | Bug fix                                                           |
+| `i18n`         | No code change, only language pack updates                        |
+| `maintainence` | Other updates with no code change, such as: TODO list updates, dependency updates, etc. |
+| `refactor`     | No functional change, complete code rewrite (refactoring)         |
 
-If an update corresponds to multiple types, use the most prominent type.  
-Commit messages should be written in English.
+If an update corresponds to multiple types, use its primary type  
+Commit messages should be written in English
 
-Commit message example:
+Example commit message:
 ```
 - feat: new download provider `aria2`
 - improvement: debounce TextInput for settings
@@ -203,31 +213,31 @@ Commit message example:
 - refactor: build script
 ```
 
-The above commit messages are examples only. In actual commits, for such a large number of updates, you should try to split them into multiple commits.
+The above commit message is for illustration only. In actual commits, for such a large number of updates, they should be submitted in multiple separate commits as much as possible
+
 
 ## 📄 License
 
-This project is licensed under the [GPL-3.0](https://spdx.org/licenses/GPL-3.0-or-later.html) license.
+This project is licensed under the [GPL-3.0](https://spdx.org/licenses/GPL-3.0-or-later.html) license.## 🙏 Acknowledgments
 
-## 🙏 Acknowledgements
+- [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) - A Vite plugin for building userscripts
+- [Pixiv Downloader](https://github.com/drunkg00se/Pixiv-Downloader/) - A downloader for multiple sites including Pixiv
+- [Vue.js](https://vuejs.org/) - The progressive JavaScript framework
+- [PrimeVue](https://primevue.org/) - The next-generation Vue UI component library
+- [Tailwind CSS](https://tailwindcss.com/) - A utility-first CSS framework
+- [Vite](https://vitejs.dev/) - The next-generation frontend build tool
+- [Tampermonkey](https://www.tampermonkey.net/) - A popular userscript manager
+- [Violentmonkey](https://violentmonkey.github.io/) - An open-source userscript manager
 
-- [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) - Vite plugin for building user scripts
-- [Pixiv Downloader](https://github.com/drunkg00se/Pixiv-Downloader/) - Downloader for multiple sites including Pixiv
-- [Vue.js](https://vuejs.org/) - Progressive JavaScript framework
-- [PrimeVue](https://primevue.org/) - Next-generation Vue UI component library
-- [Tailwind CSS](https://tailwindcss.com/) - Utility-first CSS framework
-- [Vite](https://vitejs.dev/) - Next-generation frontend build tool
-- [Tampermonkey](https://www.tampermonkey.net/) - Popular user script manager
-- [Violentmonkey](https://violentmonkey.github.io/) - Open-source user script manager
 
-## ✉️ Issues & Feedback
+## ✉️ Issues and Feedback
 
-Feel free to reach out through the following channels:
+You are welcome to reach out through the following channels:
 
 - Submit a [GitHub Issue](https://github.com/Kemono-Downloader/issues)
 - Submit a [Pull Request](https://github.com/PYUDNG/Kemono-Downloader/pulls)
-- Submit a [Greasyfork Discussion](https://greasyfork.org/scripts/570258/feedback)
+- Submit [Greasyfork Discussion](https://greasyfork.org/scripts/570258/feedback)
 
 ---
 
-**Note**: This project is for learning and research purposes only. Please comply with the terms of use and copyright regulations of the relevant websites.
+**Note**: This project is intended for learning and research purposes only. Please comply with the terms of use and copyright regulations of the relevant websites.

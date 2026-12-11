@@ -26,8 +26,9 @@ export type ResourceType = typeof ResourceTypes[keyof typeof ResourceTypes] | (s
  * - `'complete'`: 任务已执行完毕
  * - `'aborted'`: 任务被取消/终止
  * - `'error'`: 任务出现错误
+ * - `'finalizing'`: 下载部分已结束，正在做收尾工作（例如把文件打包成一个压缩包）；具体含义由下载器决定
  */
-export type Status = 'init' | 'queue' | 'ongoing' | 'paused' | 'complete' | 'aborted' | 'error';
+export type Status = 'init' | 'queue' | 'ongoing' | 'paused' | 'complete' | 'aborted' | 'error' | 'finalizing';
 
 /**
  * 进度
@@ -127,6 +128,18 @@ export interface TaskRuntimeState {
 
     /** 策略层丢弃的候选（仅保留名称/角色/原因，不含文件数据） */
     dropped: DroppedFile[];
+
+    /**
+     * 下载结束后的收尾工作进度（例如把文件打包成一个压缩包）  
+     * 语义由下载器决定，框架只负责呈现：非空时容器状态为 `'finalizing'`，进度按这里给出的字节数显示
+     */
+    finalizing: { label: string; total: number; finished: number } | null;
+
+    /**
+     * 本任务是否把产物**作为单个文件交付**（目前只有浏览器内置下载器的「下载为 zip」会设置它）  
+     * 只影响任务行提示与改绑判定，不参与状态派生
+     */
+    bundled: boolean;
 }
 
 /** 候选被丢弃的原因 */
@@ -451,3 +464,4 @@ export type TaskLike =
  * 任务结构类型（与{@link TaskLike}的`type`字段一致）
  */
 export type TaskType = TaskLike['type'];
+

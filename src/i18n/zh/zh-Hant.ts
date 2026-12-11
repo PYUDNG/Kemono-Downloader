@@ -140,7 +140,8 @@ export default {
                 ongoing: '下載中',
                 complete: '已完成',
                 aborted: '已取消',
-                error: '發生錯誤'
+                error: '發生錯誤',
+                finalizing: '收尾中'
             },
             "task-component": {
                 common: {
@@ -153,6 +154,9 @@ export default {
                     complete: '已完成',
                     aborted: '已取消',
                     error: '發生錯誤',
+                    finalizing: '收尾中',
+                    "pack-archive": '打包 zip 儲存目前成功的檔案',
+                    "repack-archive": '重新產生壓縮檔',
                     "title-nodata": '正在等待獲取任務資訊',
                     "caption-nodata": 'service: {service}, creator id: {creatorId}, post id: {postId}',
                     pause: '暫停下載',
@@ -246,6 +250,7 @@ export default {
                 resource: {
                     caption: '共 {total} 項，已下載 {finished} 項',
                     "caption-aborted": '，已取消 {aborted} 項',
+                    "caption-finalizing": '正在處理 {finished} / {total}',
                 },
                 "resource-types": {
                     post: '貼文',
@@ -378,6 +383,30 @@ export default {
             browser: {
                 settings: {
                     label: '下載器：瀏覽器內建下載器',
+                    zip: {
+                        label: '下載為 zip 檔案',
+                        caption: '把本次下載的所有檔案打包成一個 zip 檔案儲存，壓縮檔內保留檔案命名產生的目錄結構；內容會先暫存在瀏覽器儲存空間裡，超大合輯建議分帖下載',
+                        packing: '正在產生壓縮檔',
+                        toast: {
+                            saved: {
+                                title: '壓縮檔已儲存',
+                                message: '已儲存為 {name}',
+                                "message-with-skipped": '已儲存為 {name}（略過 {count} 個未成功的檔案）',
+                            },
+                            failed: {
+                                title: '壓縮檔產生失敗',
+                                message: '無法產生壓縮檔（{reason}）',
+                            },
+                            "too-large": {
+                                title: '壓縮檔產生失敗',
+                                message: '壓縮檔過大（上限約 2 GB），請分帖下載',
+                            },
+                            incomplete: {
+                                title: '有 {count} 個檔案未成功',
+                                message: '可在任務的「更多」選單裡打包已完成的檔案',
+                            },
+                        },
+                    },
                 }
             },
             fsa: {

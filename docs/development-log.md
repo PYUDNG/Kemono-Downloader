@@ -5,6 +5,129 @@
 
 ---
 
+## 2026-12-11：zip 交付的后续修复（下载 0 字节、改绑、手动入口）
+
+上一版（[2026-12-10](#2026-12-10浏览器内置下载器新增下载为-zip-文件)）在 Pawchive 上做端到端验证后，修掉下面这些。
+
+### 1. 下载 0 字节（`SERVER_BAD_CONTENT`）
+
+**现象**：zip 打好、toast 也提示「压缩包已保存」，但 `D:\…\下载` 里没有文件；Edge 下载历史是 `interrupted / SERVER_BAD_CONTENT / received_bytes: 0`。
+
+**根因**：交付后**立刻** `store.dispose()` 删掉了 OPFS 里的条目，而交给浏览器的 Blob 由这些文件支撑、浏览器是异步读取的——读到一半文件没了。
+
+**修法**：
+- 完整交付后只清空条目表（避免重复打包），暂存文件**延迟 10 分钟**再逐条 `store.delete(key)`；`dispose()` 会清空整个会话，只能用于 `pagehide`/旧会话清理，不能按任务调用（同会话可能有其它任务的条目）。
+- 顺手加固 `saveAs()`：`revokeObjectURL` 从「下一个宏任务」改成 60 秒后，避免大 Blob 还没被读完就被回收（小文本文件无感）。
+
+### 2. 从 fsa 任务改绑到浏览器下载器时没有打包
+
+**现象**：已完成任务（fsa 下载）→ 切到浏览器内置下载器 → 「用当前下载器重新下载」→ 得到一个个散文件，zip 开关没生效。
+
+**根因**：zip 交付只在 `BrowserDownloadProvider.download()` 里决定；改绑走的是引擎级的 `Task.rebind(transport)`，完全绕过 provider。
+
+**修法**：把「改绑时用什么交付方式」做成**按引擎注册的扩展点**（[`providers/rebind-hooks.ts`](../src/modules/downloader/providers/rebind-hooks.ts)）：
+
+- `release(task)`：被**从本下载器**改绑走之前收尾（浏览器实现里 `packager.abandon()` 丢弃打包暂存，并清掉任务的 `state.bundled` 标记）；
+- `prepare(root)`：改绑**到本下载器**时准备交付方式（浏览器实现在「下载为 zip」开启时返回打包传输器，否则返回 `null` 用默认传输器）。
+
+`engine.rebindTask()` 只按引擎 id 查这两个钩子，**代码里不再出现 `browser` / `zip`**；具体实现与 `prepareRebindTransport()` 都留在 `providers/browser/`。能力表与并发队列抽到 [`browser/common.ts`](../src/modules/downloader/providers/browser/common.ts)，避免 `main.ts` 与 `zip.ts` 循环引用。
+
+### 3. 改绑策略调整：允许整棵树改绑
+
+原来 zip 任务完全禁止改绑。现改为：
+
+- **根任务**可以整棵树改绑（确认框本来就提示「进度会丢失」）；`rebindTask` 会先调用旧下载器的 `release` 钩子（浏览器实现里 `packager.abandon()` 丢弃条目、延迟清理暂存，并清掉 `state.bundled`），之后按新下载器逐个下载。
+- **子任务**仍不提供改绑入口：单独换掉一个文件会让压缩包悄悄缺文件。
+
+### 4. 手动打包入口的可用范围
+
+- 「下载中（部分文件已完成）」可以手动打包（只读 `complete` 的条目，不会读到写了一半的文件）。
+- **取消/移除的任务不再提供入口，并且会放弃暂存**（`ZipPackager.abandon()`）：用户取消就是不要这些文件了，不该继续占着缓存。放弃发生在传输层的 `abort` 里（仅当根任务 `intent === 'abort'`，单个文件停止不影响），条目数据延迟 10 分钟清理（可能还有已交付的下载在读取它）。
+- 「重新下载」会重新写入同一条目 → `createWriter` 会**重新启用**打包并取消该条目的清理计时（**按条目单独计时**，否则复用同一任务 id 的新数据会在 10 分钟后被误删）。
+- 全部成功交付后入口消失（条目已清空，内容都在已交付的 zip 里）——**这是设计**，要重来请用「重新下载」。
+
+### 5. 两处 UI 修复
+
+- 下载器下拉顺序错乱（aria2 → browser → fsa）：`Object.keys(providers)` 读 ESM 命名空间对象时**键按字母序枚举**。改用显式的 `PROVIDER_ORDER`（[`provider.ts`](../src/modules/downloader/types/base/provider.ts)）。
+- 去掉 zip 开关上的「当前下载器不是浏览器内置下载器，此选项不生效」提示与禁用：设置项本来就在浏览器下载器的分组里，不需要再解释（顺带删掉三套语言里不再使用的文案）。
+
+### 6. 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| `npm test` | 28 个文件 / **236** 个用例通过（新增：下载中手动打包、取消后手动打包、abandon 后不再打包、`prepareZipRebind` 开关两态） |
+| `npm run lint` / `typecheck` / `build` | 通过 |
+| Pawchive 端到端 | 6 条目 / 15.3 MB 的 zip，`Expand-Archive` 与 .NET `ZipFile` 均可打开；条目路径 = 模板目录结构、时间 = 帖子发布时间、含文字内容文件 |
+| 浏览器实测（Pawchive，改绑路径） | fsa 下载同一帖子（6 项完成）→ 切到浏览器内置下载器 → 整棵树改绑：`outcome=done`、任务 `engine` 变 `browser`、`state.bundled` 变 `true`，随后自动保存 `Athelvarn Sketches.zip`（6 条目 / 15.3 MB，与直连 zip 一致） |
+
+---
+
+## 2026-12-10：浏览器内置下载器新增「下载为 zip 文件」
+
+### 1. 问题
+
+文件命名模板可以生成目录结构，但只有 FSA / aria2 真能建目录：
+
+- 浏览器内置下载器走 `GM_download` / `saveAs`，浏览器会把文件名里的 `/` 压成 `_`，目录结构丢失；
+- 手机上 FSA 写用户磁盘受限，aria2 又需要自建服务端。
+
+于是「只有最基础下载方式可用」的设备拿不到带结构的一包文件——这正是这个功能要解决的场景。
+
+### 2. 方案（刻意只属于浏览器下载器）
+
+新增设置项 `浏览器内置下载器 → 下载为 zip 文件`（存储键 `providerSettings.browser.zip`，默认关）。开启后本次下载的所有文件不再逐个交给浏览器，而是把字节收进暂存，最后打成一个 zip 用一次 `saveAs` 交付。
+
+| 层 | 改动 |
+| --- | --- |
+| [`providers/browser/zip-store.ts`](../src/modules/downloader/providers/browser/zip-store.ts) | 三级暂存：**OPFS → IndexedDB → 内存 Blob**，逐级探测降级。所有持久化数据都在本脚本命名空间下（OPFS `kemono-downloader/zip-staging/<会话id>/`、IDB `kemono-downloader.provider.browser.zip`），避免与站点代码冲突 |
+| [`providers/browser/zip-writer.ts`](../src/modules/downloader/providers/browser/zip-writer.ts) | 自实现 **store-only** zip 写入器：CRC32、DOS 时间、UTF-8 标志位、局部头/中央目录/EOCD、上限守卫。不压缩、不支持 zip64 |
+| [`providers/browser/zip.ts`](../src/modules/downloader/providers/browser/zip.ts) | `ZipPackager`（交付状态机）、`createZipTransport`（把叶子字节写进暂存而非落盘）、`downloadToBlob`（原生 fetch 流式 + GM 兜底）、`resolveZipName` |
+| [`providers/browser/main.ts`](../src/modules/downloader/providers/browser/main.ts) | 注册开关（当前下载器不是浏览器内置时禁用并提示）+ `download()` 分支 |
+| 框架（通用） | 新增任务状态 `finalizing`（「收尾中」）：`state.finalizing = { label, total, finished }` 由下载器自报，派生 `progress` 直接呈现 |
+
+**交付规则**（经过多轮讨论后定稿）：
+
+- **只有整棵树全部成功时自动打包**；有文件失败时不自动产出任何 zip（避免反复全量重打 + 反复触发浏览器下载）。
+- 失败后可从任务的「更多」(⋯) 菜单**手动**打包当前已成功的部分（部分包）。
+- 重试补齐成「全部成功」后**自动再打包一次完整包**并覆盖同名，然后清空暂存。
+- 取消/移除任务不产出、清空暂存；`重新下载` 会重新写入暂存，再次全部成功时又会自动打包。
+
+**为什么新增的是通用的 `finalizing` 而不是 `packing`**：打包是浏览器下载器的内部功能，不能为它往主框架里塞一个专用状态。框架只提供「下载结束后的收尾阶段 + 进度 + 提供方自报的名字」，将来 aria2 做分片合并、fsa 做校验都能复用；`packing` 这个词只出现在浏览器下载器内部。
+
+**其它关键取舍**：
+
+- 条目时间 = 该文件所属资源的 `meta.Timestamp`（Kemono 系即帖子发布时间）→ DOS 时间（本地时区、2 秒精度、越界夹取）；这样解压出来看到的是帖子时间，而不是 1980 或下载时刻。
+- **不压缩**（store 方法）：图片/视频本来压不动，省掉 `CompressionStream` 依赖与等级设计，也让尺寸/CRC 可以在写头之前算好（不需要 data descriptor）。
+- 打包进度写 `state.finalizing` 并走现有进度条，**不用 toast 表达进度**（toast 只做结果通知）。
+- zip 任务（含其子任务）**禁止改绑**下载器：产物是浏览器内合成的单个文件，换下载器只能退化成逐个下载、静默丢掉压缩包。
+- **交付后不能立刻删暂存**：交给浏览器的 Blob 是由暂存文件（OPFS/IDB）支撑的，浏览器异步读取它。完整交付后先清空条目表，但**延迟 10 分钟再逐条删除**；`dispose()`（清空整个会话）只在 `pagehide` 与清理旧会话时使用，否则会误删同一会话里其它任务的条目。
+- 内存：条目字节不进 JS 堆（OPFS/IDB）或只以 Blob 引用存在（内存兜底）；打包时用 `blob.stream()` 逐块算 CRC，不构造巨型 `ArrayBuffer`。
+
+### 3. 边界（没有解决的）
+
+- **上限**：65535 条目 / 单条目与总量约 2 GiB（zip 非 zip64 + 浏览器 Blob 的现实上限）。超限报错并提示分帖下载，任务状态不变。
+- **暂存占用**：任务在列表期间占用 ≈ 原始数据大小的存储；完整交付 10 分钟后自动释放（见上），移除/取消由 `pagehide` 与下次启动的旧会话清理兜底；`pagehide` 时还会整会话 `dispose()`；启动清理**24 小时前**的旧会话（OPFS 目录名、IDB 键里都带时间戳，多标签页安全）。
+- **打包失败**（超限/暂存读取失败/保存被拒）只弹错误 toast 并保留暂存，根任务状态不变——用户可以用菜单再打包一次；没有把打包失败标成任务 error（那需要任务→打包器的耦合）。
+- **GM 兜底仍是一次性拿整包**：脚本管理器从扩展发起请求不受 CORS 限制，但进度回调不可靠（部分管理器只在 `onreadystatechange` 回调），无法保证真流式。原生 fetch 路径是流式的；这条兜底路径的内存上限由管理器决定。
+- **手动入口只到整包粒度**：没有「单独保存某个文件」「只打某个子任务」。
+- **不做断点续传 / 跨会话恢复任务**：暂存虽然持久化，但任务只存在于内存，重开页面不会恢复。
+
+### 4. 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| `zip-writer.test.ts` | 12 个用例：往返（名字/CJK UTF-8 标志/内容/顺序）、CRC32 已知值、DOS 时间与越界夹取、0 字节条目、可复现字节、进度单调、取消、三类上限 |
+| `zip-store.test.ts` | 11 个用例：内存后端读写/覆盖/删除/dispose 后可复用、三级后端的探测顺序与降级、会话缓存、过期会话判定 |
+| `zip.test.ts` | 13 个用例：`resolveZipName` 6 条、交付状态机（全成功自动 / 失败不自动 / 手动部分包 / 补齐后再自动 / 取消不产出）、撞名 ` (2)`、路径规范化、`saveAs` 期间处于 `finalizing` 状态、交付后清空暂存 |
+| `task-state.test.ts` | 新增 2 条：收尾进度覆盖派生状态与进度数值、取消优先于收尾 |
+| `npm test` | 28 个文件 / 231 个用例通过 |
+| `npm run lint` / `typecheck` / `build` | 通过 |
+| 浏览器实测（Pawchive） | 打开下载为 zip → 点击帖子下载 → 任务行「正在生成压缩包」→ 自动保存 `Athelvarn Sketches.zip`（15.3 MB / 6 条目）。用 `Expand-Archive` 与 .NET `ZipFile` 都能打开：条目路径是模板渲染出的目录结构（`769147 - The Weekly Roll/177826323 - Athelvarn Sketches/1.txt…6.jpg`）、条目时间 = 帖子发布时间、`1.txt` 是文字内容、JPEG 头 `FF D8 FF` 正常、`CompressedLength == Length`（store 不压缩） |
+| 踩到的坑（已修） | 首次实测下载 0 字节、Edge 下载历史记 `interrupted / SERVER_BAD_CONTENT`：交付后立刻 `store.dispose()` 删掉了支撑 Blob 的暂存文件。改为清空条目表 + 延迟 10 分钟逐条删除；另外把 `saveAs()` 的 `revokeObjectURL` 从「下一个宏任务」改成 60 秒，避免大 Blob 还没被读完就被回收 |
+| 浏览器实测 | OPFS `getDirectory` + `createWritable` + `getFile().stream()`、`CompressionStream('deflate-raw')` 在 Edge 158 上可用（本功能只用前者） |
+
+---
+
 ## 2026-12-06：FSA 下载前做一次真实写探测
 
 ### 1. 问题

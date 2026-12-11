@@ -83,6 +83,14 @@ export const STATUS_VIEW: Record<Status, StatusView> = {
         rank: 6,
         actions: ['retry', 'forceRetry', 'restart', 'remove'],
     },
+    finalizing: {
+        i18n: 'finalizing',
+        color: 'bg-primary',
+        bar: 'determinate',
+        bucket: 'active',
+        rank: 2,
+        actions: ['abort', 'remove'],
+    },
 };
 
 export function bucketOf(status: Status): TabBucket {

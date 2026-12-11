@@ -67,7 +67,12 @@ export const globalStorage = new UserscriptStorage(
              * 不同provider自己的设置空间
              */
             providerSettings: {
-                browser: {},
+                browser: {
+                    /**
+                     * 是否把本次下载打包成单个 zip 文件（内容先暂存在浏览器存储里）
+                     */
+                    zip: false as boolean,
+                },
                 fsa: {},
                 aria2: {
                     endpoint: 'http://127.0.0.1:6800/jsonrpc',

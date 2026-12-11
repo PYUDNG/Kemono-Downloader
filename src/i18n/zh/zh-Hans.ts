@@ -141,7 +141,8 @@ export default {
                 ongoing: '下载中',
                 complete: '已完成',
                 aborted: '已取消',
-                error: '存在错误'
+                error: '存在错误',
+                finalizing: '收尾中'
             },
             "task-component": {
                 common: {
@@ -154,6 +155,9 @@ export default {
                     complete: '已完成',
                     aborted: '已取消',
                     error: '存在错误',
+                    finalizing: '收尾中',
+                    "pack-archive": '打包 zip 保存当前成功的文件',
+                    "repack-archive": '重新生成压缩包',
                     "title-nodata": '等待获取任务信息中',
                     "caption-nodata": 'service: {service}, creator id: {creatorId}, post id: {postId}',
                     pause: '暂停下载',
@@ -247,6 +251,7 @@ export default {
                 resource: {
                     caption: '共 {total} 项，已下载 {finished} 项',
                     "caption-aborted": '，已取消 {aborted} 项',
+                    "caption-finalizing": '正在处理 {finished} / {total}',
                 },
                 "resource-types": {
                     post: '帖子',
@@ -381,6 +386,30 @@ export default {
             browser: {
                 settings: {
                     label: '下载器: 浏览器内置下载器',
+                    zip: {
+                        label: '下载为 zip 文件',
+                        caption: '把本次下载的所有文件打包成一个 zip 文件保存，压缩包内保留文件命名生成的目录结构；内容会先暂存在浏览器存储里，超大合集建议分帖下载',
+                        packing: '正在生成压缩包',
+                        toast: {
+                            saved: {
+                                title: '压缩包已保存',
+                                message: '已保存为 {name}',
+                                "message-with-skipped": '已保存为 {name}（跳过 {count} 个未成功的文件）',
+                            },
+                            failed: {
+                                title: '压缩包生成失败',
+                                message: '无法生成压缩包（{reason}）',
+                            },
+                            "too-large": {
+                                title: '压缩包生成失败',
+                                message: '压缩包过大（上限约 2 GB），请分帖下载',
+                            },
+                            incomplete: {
+                                title: '有 {count} 个文件未成功',
+                                message: '可在任务的「更多」菜单里打包已完成的文件',
+                            },
+                        },
+                    },
                 }
             },
             fsa: {

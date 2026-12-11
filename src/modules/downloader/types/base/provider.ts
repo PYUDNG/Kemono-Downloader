@@ -24,6 +24,12 @@ export type { EngineCapability, Feature } from "./capabilities.js";
 export type ProviderType = keyof typeof import('../../providers/main.js');
 
 /**
+ * 下载器在界面上的展示顺序（越靠前越「开箱即用」）  
+ * 不能依赖 `Object.keys(providers)`：ESM 命名空间对象的键是按字母序枚举的，会变成 aria2 → browser → fsa
+ */
+export const PROVIDER_ORDER = ['browser', 'fsa', 'aria2'] as const satisfies readonly ProviderType[];
+
+/**
  * 下载provider基类  
  * - 不再自己持有任务列表：任务归 {@link TaskStore} 所有，多个 provider 可共享同一份列表
  * - 保留下载入口（接收站点无关的{@link Resource}）与“本 provider 支持哪些 feature”的静态声明

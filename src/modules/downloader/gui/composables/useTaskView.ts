@@ -16,6 +16,14 @@ export function useTaskView(task: TaskLike) {
 
     const statusView = computed(() => STATUS_VIEW[task.progress.status] ?? STATUS_VIEW.ongoing);
 
+    /**
+     * 状态文案  
+     * 收尾工作（如打包成 zip）由下载器自报名字，其余状态用通用文案
+     */
+    const statusText = computed(() =>
+        task.state.finalizing?.label ?? t($common + '.' + task.progress.status),
+    );
+
     const hasPercentage = computed(() =>
         task.progress.total > -1 && task.progress.finished > -1,
     );
@@ -184,6 +192,7 @@ export function useTaskView(task: TaskLike) {
 
     return {
         statusView,
+        statusText,
         hasPercentage,
         percent,
         errorText,
