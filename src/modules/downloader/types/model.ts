@@ -140,6 +140,12 @@ export interface TaskRuntimeState {
      * 只影响任务行提示与改绑判定，不参与状态派生
      */
     bundled: boolean;
+
+    /**
+     * 本任务的下载选项（如「只下载图片」的扩展名集合）；`null` = 未筛选  
+     * 创建任务时钉住，改绑/重试后不变，供任务行展示
+     */
+    downloadOptions: DownloadOptions | null;
 }
 
 /** 候选被丢弃的原因 */
@@ -322,6 +328,45 @@ export interface DownloadPreferences {
     textContent: 'none' | 'txt' | 'html';
     noCoverFile: boolean;
     downloadOriginalImage: boolean;
+}
+
+/**
+ * 文件类别（按扩展名归并）  
+ * 用于「下载选项」里的类型快捷多选；本身不决定要下载什么（最终筛选按扩展名集合进行）
+ */
+export type FileCategory = 'image' | 'video' | 'audio' | 'archive' | 'text' | 'other';
+
+/**
+ * 「下载选项」面板预览用的文件（只需要可读名称）  
+ * 由站点适配器根据本次下载的数据生成，只用于按类型统计“预计下载多少文件”
+ */
+export interface FilePreviewItem {
+    /** 文件名（应带扩展名） */
+    name: string;
+    /** 文件角色（可选，仅展示用） */
+    role?: FileRole;
+}
+
+/**
+ * 一次下载的选项（「下载选项」弹窗的产物，只作用于本次下载）  
+ * 目前只有文件类型筛选；后续的下载前选项也放这里
+ */
+export interface DownloadOptions {
+    /**
+     * 只下载这些扩展名的文件（小写、不含点）；`null` 表示不限  
+     * 这是本次下载的快照，不随设置或存储变化
+     */
+    extensions: readonly string[] | null;
+}
+
+/**
+ * 「自定义下载」上次选项的记忆（目前只含文件类型筛选）  
+ * 整类选中的按类别记（下次同类别新增的扩展名也能沿用），零散勾选的按扩展名记；  
+ * 后续新增的自定义下载选项也可以放进这个对象（对应存储键 `downloader.lastDownloadOptions`）
+ */
+export interface RememberedDownloadOptions {
+    categories: FileCategory[];
+    extensions: string[];
 }
 
 /**

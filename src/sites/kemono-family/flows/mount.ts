@@ -68,5 +68,18 @@ export async function mountDownloadButton(
         props,
     });
 
+    // 站点可能在按钮挂载之后才插入同排按钮（例如 Pawchive 的 Favorite 由页面脚本异步生成），
+    // 若之后又出现了新的兄弟节点，把下载按钮挪回末尾，保持它稳定排在最后一个
+    const keepLast = new MutationObserver(() => {
+        if (!container.isConnected) {
+            keepLast.disconnect();
+            return;
+        }
+        if (container.parentElement === mountTarget && mountTarget.lastElementChild !== container) {
+            mountTarget.appendChild(container);
+        }
+    });
+    keepLast.observe(mountTarget, { childList: true });
+
     return { container: host, app, root, mountTarget };
 }

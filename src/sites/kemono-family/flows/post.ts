@@ -2,9 +2,13 @@
 
 import { logger as globalLogger, Optional } from '@/utils/main.js';
 import { defineModule } from '@/modules/types.js';
-import { downloadResource } from '@/modules/downloader/main.js';
-import type { Site } from '../../types.js';
-import type { PageDefinition } from '../types.js';
+import { currentDownloadCapabilities, downloadResource } from '@/modules/downloader/main.js';
+import { effectivePreferences, readDownloadPreferences } from '@/modules/downloader/policy.js';
+import { openDownloadOptions } from '@/modules/downloader/gui/download-options.js';
+import type { Site, DownloadRequest } from '../../types.js';
+import type { PageDefinition, SiteApi } from '../types.js';
+import type { PostInfo } from '../api-types/common.js';
+import { previewItemsFromPost } from '../file-preview.js';
 import { App } from 'vue';
 import { i18nKeys } from '@/i18n/utils.js';
 import i18n from '@/i18n/main.js';
@@ -12,6 +16,7 @@ import { mountDownloadButton, waitForDetach } from './mount.js';
 
 const t = i18n.global.t;
 const logger = globalLogger.withPath('pages', 'post');
+const $optionsButton = i18nKeys.$downloader.$downloadOptions.$buttonLabel;
 
 /**
  * 帖子页面流程所需的上下文（Kemono系家族依赖 + 通用site）
@@ -25,13 +30,17 @@ export interface KemonoPostContext {
      * 帖子页定义（URL匹配/挂载点/请求解析）
      */
     page: PageDefinition;
+    /**
+     * 家族API访问（「下载选项」需要读取帖子文件清单）
+     */
+    api: SiteApi;
 }
 
 /**
  * 创建帖子页面模块（Kemono系）  
  * 页面URL解析与下载意图来自上下文
  */
-export function createKemonoPostModule({ site, page }: KemonoPostContext) {
+export function createKemonoPostModule({ site, page, api }: KemonoPostContext) {
     return defineModule({
         id: 'post',
         name: t(i18nKeys.$post.$name),
@@ -59,6 +68,38 @@ export function createKemonoPostModule({ site, page }: KemonoPostContext) {
                     } catch (err) {
                         // 出现错误，测试中多半为API网络错误
                         logger.simple('Error', 'Error in downloadButton.onclick');
+                        logger.asLevel('Error', err);
+                    }
+                },
+                optionsLabel: () => t($optionsButton),
+                async onOptionsClick(_e) {
+                    try {
+                        const request = page.parseRequest(location.pathname);
+                        if (!request) return;
+                        const { service, creatorId, postId } =
+                            request as Extract<DownloadRequest, { kind: 'post' }>;
+
+                        // 读取帖子数据，按文件类型统计（1 次请求，API 有缓存）
+                        const post = await api.post({
+                            service: service as PostInfo['service'],
+                            creatorId,
+                            postId,
+                        });
+                        if (api.isErrorResponse(post)) throw new Error(post.error);
+
+                        const options = await openDownloadOptions({
+                            items: previewItemsFromPost(
+                                post,
+                                effectivePreferences(readDownloadPreferences(), currentDownloadCapabilities()),
+                            ),
+                        });
+                        if (!options) return;
+
+                        // 解析为资源并带着本次选择下载
+                        const resource = site.resolve(request);
+                        downloadResource(resource, site.expand, site.id, options);
+                    } catch (err) {
+                        logger.simple('Error', 'Error in downloadButton.onOptionsClick');
                         logger.asLevel('Error', err);
                     }
                 },

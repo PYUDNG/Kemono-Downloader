@@ -11,7 +11,7 @@ import { TransportError } from "@/utils/types/errors.js";
 import { Aria2IntervalCallsManager } from "../../utils/main.js";
 import mitt from "mitt";
 import { computed, watch } from "vue";
-import type { ExpandFn, Resource } from "../../types/model.js";
+import type { DownloadOptions, ExpandFn, Resource } from "../../types/model.js";
 import type { ProviderType } from "../../types/base/provider.js";
 import ServerIcon from '~icons/prime/server'
 import WifiIcon from '~icons/prime/wifi'
@@ -433,14 +433,16 @@ export default class Aria2DownloadProvider extends BaseDownloadProvider {
      * @param resource 站点 adapter 解析出的资源
      * @param expand 站点 adapter 提供的展开函数
      * @param template 文件名模板
+     * @param downloadOptions 本次下载的选项（如文件类型筛选）
      * @returns 任务ID
      */
-    download(resource: Resource, expand: ExpandFn, template: string): string {
+    download(resource: Resource, expand: ExpandFn, template: string, downloadOptions?: DownloadOptions): string {
         const task: BaseResourceTask = createResourceTask(this, {
             resource,
             expand,
             template,
             fileTaskFactory: createFileTaskFactory(aria2Transport),
+            downloadOptions,
         });
         this.tasks.push(task);
         this.runWithRetry(task);

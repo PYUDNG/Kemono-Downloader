@@ -11,7 +11,7 @@ import FilenameHelpComp from "./gui/setting-help/Filename.vue";
 import ProviderHelpComp from "./gui/setting-help/Provider.vue";
 import { BaseDownloadProvider, PROVIDER_ORDER } from "./types/base/provider.js";
 import { featureSupported } from "./types/base/capabilities.js";
-import type { Feature } from "./types/base/capabilities.js";
+import type { EngineCapability, Feature } from "./types/base/capabilities.js";
 import type { ProviderType } from "./types/base/provider.js";
 import { TaskStore } from "./types/base/task-store.js";
 import { currentEngine } from "./engine.js";
@@ -20,7 +20,7 @@ import { firstError, hasPendingRetry } from "./types/base/state.js";
 import { downloaderUI } from "./gui/store.js";
 import type { TabBucket } from "./gui/status-view.js";
 import { getFilenameTemplate } from "./utils/main.js";
-import type { ExpandFn, Resource } from "./types/model.js";
+import type { DownloadOptions, ExpandFn, Resource } from "./types/model.js";
 export { default as gui } from './gui/app.vue';
 import DownloadIcon from '~icons/prime/download';
 import FileEditIcon from '~icons/prime/file-edit';
@@ -29,6 +29,7 @@ import FolderIcon from '~icons/prime/folder';
 import ARALIcon from '~icons/prime/arrow-right-arrow-left';
 import AlignJustifyIcon from '~icons/prime/align-justify';
 import PrimeRefresh from '~icons/prime/refresh'
+import HistoryIcon from '~icons/prime/history';
 
 const t = i18n.global.t;
 const storage = globalStorage.withKeys('downloader');
@@ -120,6 +121,14 @@ registerModule({
                 value: 'none',
             }),
         ),
+        group: 'regular',
+    }, {
+        id: 'rememberDownloadOptions',
+        type: 'switch',
+        icon: HistoryIcon,
+        label: computed(() => t($settings.$rememberDownloadOptions.$label)),
+        caption: computed(() => t($settings.$rememberDownloadOptions.$caption)),
+        value: makeStorageRef('rememberDownloadOptions', storage, true, false),
         group: 'regular',
     }, {
         id: 'concurrent',
@@ -254,16 +263,26 @@ registerLocalizedMenuCommand('kd-retry-failed', () => t($gui.$retryAll), () => {
  * @param resource 站点adapter解析出的资源
  * @param expand 站点adapter提供的展开函数
  * @param siteId 站点ID（用于解析站点专属文件名模板）
+ * @param downloadOptions 本次下载的选项（「下载选项」弹窗的产物）；缺省 = 不筛选
  */
-export async function downloadResource(resource: Resource, expand: ExpandFn, siteId?: string) {
+export async function downloadResource(resource: Resource, expand: ExpandFn, siteId?: string, downloadOptions?: DownloadOptions) {
     const template = getFilenameTemplate(siteId);
     // 注：provider的download可能为异步（如fsa需先获取目录句柄），统一await
-    await Promise.resolve(provider.download(resource, expand, template));
+    await Promise.resolve(provider.download(resource, expand, template, downloadOptions));
     downloaderUI.open('active');
 }
 
 export function showUI(tab?: TabBucket) {
     downloaderUI.open(tab);
+}
+
+/**
+ * 当前默认下载器支持的能力  
+ * 站点流程在打开「下载选项」前按它计算「有效偏好」（与真正下载时的策略层判定保持一致，
+ * 例如 aria2 不支持保存文字内容时，预览里就不该出现文字内容文件）
+ */
+export function currentDownloadCapabilities(): readonly EngineCapability[] {
+    return providers[currentEngine.value as ProviderType].capabilities;
 }
 
 /**

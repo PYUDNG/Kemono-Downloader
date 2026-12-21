@@ -10,6 +10,7 @@ import { deriveContainerStatus } from "./state.js";
 import type { AttemptContext, Transport } from "./transport.js";
 import type {
     DownloadTarget,
+    DownloadOptions,
     ExpandFn,
     FileSpec,
     Progress,
@@ -51,6 +52,12 @@ export interface ResourceTaskOptions {
      * 叶子任务工厂（provider 注入自己的文件任务类）
      */
     fileTaskFactory: (parent: BaseResourceTask, target: DownloadTarget) => BaseFileTask;
+
+    /**
+     * 本次下载的选项（如「只下载图片」的文件类型筛选）；缺省 = 不筛选  
+     * 整棵树共享同一个对象，改绑重建文件任务时会继续套用
+     */
+    downloadOptions?: DownloadOptions;
 }
 
 /**
@@ -91,6 +98,7 @@ export abstract class BaseTask {
         dropped: [],
         finalizing: null,
         bundled: false,
+        downloadOptions: null,
     });
 
     public abstract get progress(): Readonly<Progress>;
@@ -642,6 +650,7 @@ export class BaseResourceTask extends BaseTask {
         this.resource = markRaw(resource);
         this.options = options;
         this.engine = options.engine;
+        this.state.downloadOptions = options.downloadOptions ?? null;
 
         // 初始化：展开资源并构建子任务
         this.init = this.expandAndBuild();
@@ -748,6 +757,7 @@ export class BaseResourceTask extends BaseTask {
             this.resource.files ?? [],
             this.options.capabilities,
             readDownloadPreferences(),
+            this.options.downloadOptions,
         );
         this.state.dropped = dropped;
 
@@ -1085,4 +1095,3 @@ function buildDownloadTarget(
         ...(file.kind === 'download' ? { url: file.url } : { data: file.data }),
     };
 }
-

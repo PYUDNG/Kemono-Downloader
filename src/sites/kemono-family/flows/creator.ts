@@ -2,7 +2,10 @@
 
 import { createShadowApp, persistShadowHost, logger as globalLogger, Nullable, Optional, toast } from '@/utils/main.js';
 import { defineModule } from '@/modules/types.js';
-import { downloadResource } from '@/modules/downloader/main.js';
+import { currentDownloadCapabilities, downloadResource } from '@/modules/downloader/main.js';
+import { effectivePreferences, readDownloadPreferences } from '@/modules/downloader/policy.js';
+import { openDownloadOptions } from '@/modules/downloader/gui/download-options.js';
+import { previewItemsFromPostsItem } from '../file-preview.js';
 import PostsDialog from '../components/PostsSelector/PostsDialog.vue';
 import { isErrorResponse } from '@/modules/api/main.js';
 import type { Site, DownloadRequest } from '../../types.js';
@@ -19,6 +22,7 @@ import { mountDownloadButton, waitForDetach } from './mount.js';
 
 const t = i18n.global.t;
 const $creator = i18nKeys.$creator;
+const $optionsButton = i18nKeys.$downloader.$downloadOptions.$buttonLabel;
 const logger = globalLogger.withPath('pages', 'creator');
 
 /**
@@ -60,6 +64,15 @@ export function createKemonoCreatorModule({ site, page, api, capabilities }: Kem
      * （翻页/切换筛选会触发多次探测，避免旧探测结果覆盖新结果）
      */
     let probeSeq = 0;
+
+    /**
+     * 已加载过的帖子数据缓存（按帖子 id）  
+     * 「下载选项」面板需要按文件类型估算所选帖子的文件，列表接口已带附件名，不必重新请求
+     */
+    const postCache = new Map<string, PostsApiItem>();
+    const cachePosts = (posts: readonly PostsApiItem[]) => {
+        for (const post of posts) postCache.set(post.id, post);
+    };
 
     /**
      * 探测创作者全部作品总数并更新分页器  
@@ -128,6 +141,7 @@ export function createKemonoCreatorModule({ site, page, api, capabilities }: Kem
                 query: search,
             });
             if (isErrorResponse(allPosts)) throw new Error(allPosts.error);
+            cachePosts(allPosts);
             props.posts.splice(0, props.posts.length, ...allPosts);
         },
         async onFilter(keyword: string) {
@@ -139,6 +153,7 @@ export function createKemonoCreatorModule({ site, page, api, capabilities }: Kem
                 query: keyword,
             });
             if (isErrorResponse(allPosts)) throw new Error(allPosts.error);
+            cachePosts(allPosts);
             props.posts.splice(0, props.posts.length, ...allPosts);
             // 筛选结果同样需要探测总数（站点API不提供总数时）
             probeTotalCount(allPosts.length, keyword);
@@ -164,6 +179,7 @@ export function createKemonoCreatorModule({ site, page, api, capabilities }: Kem
                 if (isErrorResponse(page) || page.length === 0) break;
                 allPosts.push(...page);
             }
+            cachePosts(allPosts);
 
             // 全部选中
             const infos = allPosts.map(post => ({
@@ -202,6 +218,66 @@ export function createKemonoCreatorModule({ site, page, api, capabilities }: Kem
         return request as Extract<DownloadRequest, { kind: 'creator' }>;
     }
 
+    /**
+     * 打开帖子选择器，并按用户选择创建下载任务  
+     * @param withOptions 是否先打开「下载选项」面板（按文件类型等筛选）
+     */
+    async function pickAndDownload(withOptions: boolean): Promise<void> {
+        const request = currentRequest();
+        if (!request) return;
+
+        const [creator, allPosts] = await Promise.all([
+            api.profile({
+                service: request.service,
+                creatorId: request.creatorId,
+            }),
+            api.posts({
+                service: request.service,
+                creatorId: request.creatorId,
+            }),
+        ]);
+        if (isErrorResponse(creator)) throw new Error(creator.error);
+        if (isErrorResponse(allPosts)) throw new Error(allPosts.error);
+        cachePosts(allPosts);
+        props.posts = allPosts;
+        props.total = creator.post_count ?? allPosts.length;
+        props.selectedPosts = [];
+
+        // 站点API不提供总数时（如pawchive）：后台探测真实总数，分页器页数自动更新
+        probeTotalCount(allPosts.length);
+
+        const infos = await root.show().catch(() => null) as Nullable<PostInfo[]>;
+        if (!infos) return;
+
+        // 用户选择了需要下载的Posts
+        const resource = site.resolve({
+            kind: 'batch',
+            name: creator.name,
+            requests: infos.map(info => ({
+                kind: 'post',
+                service: info.service,
+                creatorId: info.creatorId,
+                postId: info.postId,
+            })),
+        });
+
+        if (!withOptions) {
+            downloadResource(resource, site.expand, site.id);
+            return;
+        }
+
+        // 用已加载的列表数据估算文件类型（不额外请求）；缺失数据的帖子跳过
+        const preferences = effectivePreferences(readDownloadPreferences(), currentDownloadCapabilities());
+        const items = infos.flatMap(info => {
+            const post = postCache.get(info.postId);
+            return post ? previewItemsFromPostsItem(post, preferences) : [];
+        });
+        const options = await openDownloadOptions({ items });
+        if (!options) return;
+
+        downloadResource(resource, site.expand, site.id, options);
+    }
+
     return defineModule({
         id: 'creator',
         name: t($creator.$name),
@@ -220,50 +296,19 @@ export function createKemonoCreatorModule({ site, page, api, capabilities }: Kem
                 label: () => t($creator.$gui.$download),
                 async onClick(_e) {
                     try {
-                        const request = currentRequest();
-                        if (!request) return;
-
-                        const [creator, allPosts] = await Promise.all([
-                            api.profile({
-                                service: request.service,
-                                creatorId: request.creatorId,
-                            }),
-                            api.posts({
-                                service: request.service,
-                                creatorId: request.creatorId,
-                            }),
-                        ]);
-                        if (isErrorResponse(creator)) throw new Error(creator.error);
-                        if (isErrorResponse(allPosts)) throw new Error(allPosts.error);
-                        props.posts = allPosts;
-                        props.total = creator.post_count ?? allPosts.length;
-                        props.selectedPosts = [];
-
-                        // 站点API不提供总数时（如pawchive）：后台探测真实总数，分页器页数自动更新
-                        probeTotalCount(allPosts.length);
-
-                        const infos = await root.show().catch(() => null) as Nullable<PostInfo[]>;
-
-                        if (infos) {
-                            // 用户选择了需要下载的Posts
-                            const resource = site.resolve({
-                                kind: 'batch',
-                                name: creator.name,
-                                requests: infos.map(info => ({
-                                    kind: 'post',
-                                    service: info.service,
-                                    creatorId: info.creatorId,
-                                    postId: info.postId,
-                                })),
-                            });
-                            downloadResource(resource, site.expand, site.id);
-                        } else {
-                            // 用户直接关闭了选择窗口
-                            // 什么都不做
-                        }
+                        await pickAndDownload(false);
                     } catch (err) {
                         // 出现错误，测试中多半为API网络错误
                         logger.simple('Error', 'Error in downloadButton.onclick');
+                        logger.asLevel('Error', err);
+                    }
+                },
+                optionsLabel: () => t($optionsButton),
+                async onOptionsClick(_e) {
+                    try {
+                        await pickAndDownload(true);
+                    } catch (err) {
+                        logger.simple('Error', 'Error in downloadButton.onOptionsClick');
                         logger.asLevel('Error', err);
                     }
                 },

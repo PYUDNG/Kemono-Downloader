@@ -4,6 +4,7 @@ import type { TaskError, TaskLike } from '../../types/model.js';
 import { summarizeTaskErrors, type TaskErrorGroup } from '../error-view.js';
 import { STATUS_VIEW } from '../status-view.js';
 import { i18nKeys } from '@/i18n/utils.js';
+import { categoryOfExtension, FILE_CATEGORIES } from '../../file-selection.js';
 
 /**
  * 任务行的派生视图：状态样式、百分比、错误文案、重试计数  
@@ -12,6 +13,7 @@ import { i18nKeys } from '@/i18n/utils.js';
 export function useTaskView(task: TaskLike) {
     const { t } = useI18n();
     const $common = i18nKeys.$downloader.$gui.$taskComponent.$common;
+    const $categories = i18nKeys.$downloader.$downloadOptions.$categories;
     const $errors = $common.$errors;
 
     const statusView = computed(() => STATUS_VIEW[task.progress.status] ?? STATUS_VIEW.ongoing);
@@ -190,6 +192,22 @@ export function useTaskView(task: TaskLike) {
         .map(item => item.name)
         .join('\n'));
 
+    /**
+     * 任务行上的本次选择标签（如「仅图片」）；未筛选时为空
+     */
+    const selectionTag = computed(() => {
+        const options = task.state.downloadOptions;
+        if (!options) return '';
+        const extensions = options.extensions;
+        if (extensions === null) return '';
+        const categories = FILE_CATEGORIES.filter(category =>
+            extensions.some(ext => categoryOfExtension(ext) === category),
+        );
+        if (categories.length === 0) return '';
+        const names = categories.map(category => t(`${$categories}.${category}`));
+        return t($common.$selectionTag, { types: names.join(t($common.$listSeparator)) });
+    });
+
     return {
         statusView,
         statusText,
@@ -200,5 +218,6 @@ export function useTaskView(task: TaskLike) {
         retryLabel,
         droppedHint,
         droppedTooltip,
+        selectionTag,
     };
 }

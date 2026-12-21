@@ -147,6 +147,7 @@ export const pawchive: Site = {
         post: site => createKemonoPostModule({
             site,
             page: pages.post!,
+            api,
         }),
     },
     resolve,

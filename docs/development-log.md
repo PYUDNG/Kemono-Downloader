@@ -5,6 +5,81 @@
 
 ---
 
+## 2026-12-21：下载选项——按文件类型选择要下载的内容
+
+需求：有些用户只想下载图片或压缩包附件。做法不是给设置页加一个全局「文件类型」偏好，而是在下载按钮旁加一个「下载选项」按钮（`sliders` 图标，**不是 ▾**——▾ 表示下拉菜单，这里打开的是弹窗）。主按钮不变（仍是全部），选项入口只影响本次下载；结果钉在任务上，改绑 / 重试沿用。
+
+### 数据流（现状 + 本次插入点）
+
+```
+① 页面流程 flows/{post,creator}.ts
+     post:    parseRequest → site.resolve
+     creator: api.posts → PostsDialog → site.resolve(batch)
+   ✚ 预览：post 用 api.post；creator 用已加载列表条目缓存的 attachments/file/substring
+   ✚ openDownloadOptions({items, postCount}) → DownloadOptions{extensions} | null
+   downloadResource(resource, expand, siteId, ✚downloadOptions)
+→ ② provider.download(…, ✚downloadOptions) → createResourceTask(…, downloadOptions)
+→ ③ new BaseResourceTask(…, options)：options.downloadOptions 全树共享；state.downloadOptions 镜像
+     init = expandAndBuild()
+        site.expand(resource) → resource.files: FileCandidate[]
+        buildFileTasks() → resolveFiles(files, capabilities, prefs, ✚downloadOptions) → FileTask
+→ ④ runWithRetry → task.run() → FileTask.runLoop → transport.run
+改绑: task.rebind → applyTransportRecursively → rebuildFileTasks → resolveFiles(…, options.downloadOptions)
+重试（展开失败）: expandAndBuild → buildFileTasks → resolveFiles(…, options.downloadOptions)
+```
+
+### 关键决策
+
+- **筛选只在策略层**：`resolveFiles(candidates, capabilities, preferences, options)`；顺序「角色偏好(文字/封面) → 本次扩展名筛选 → 引擎能力 → 选版本」，被本次选项筛掉记 `preference`（静默）。不在 adapter/transport 里过滤；不动 `DownloadPreferences` 与设置存储。
+- **选择集按扩展名，不按类别**：`DownloadOptions.extensions: string[] | null`（`null` = 不限）。「类型卡片」只是按类别分组的快捷多选（三态 ✓ / – / 空），扩展名清单来自 `summarizePreview`（本次真实出现的扩展名，没出现的类型不显示）。选中的正好是本次全部 → 转成 `null`，否则预览没列出的扩展名（如创作者列表预览缺的文字内容）会被悄悄筛掉。`extensions: []` 才是「什么都不要」。
+- **记住上次选择**：存 `downloader.lastFileSelection: { categories, extensions } | null`。整类全选记类别（下次同类新增扩展名也能沿用）、零散勾选记扩展名；打开时与本次扩展名取交集：完全沿用 `applied` / 有缺失 `partial` / 交集为空回退全部 `fallback`（并提示，不会留下 0 文件死局）。没动选择直接确认则保留原记忆（不重写）。只在「下载选项」路径生效；主按钮永远全部；取消不改记忆。
+- **预览不是权威**：来自列表接口已有的 `attachments` / `file`（`substring` 估算是否有文字内容）或帖子详情 `content`。必须用 `effectivePreferences(readDownloadPreferences(), currentDownloadCapabilities())` 过滤——不然 aria2（没有 `save`）下会把文字内容列成可选却一个也下不来（端到端验证时踩到过）。`currentDownloadCapabilities()` 是 `downloader/main.ts` 新导出的当前默认下载器能力。
+- **入口**：`DownloadButton` 新增可选的 `optionsLabel` / `onOptionsClick`，渲染主按钮旁的 `sliders-h` 图标按钮；创作者页选项路径复用同一个 PostsDialog，确认后再开选项面板（主按钮路径完全不变、不强制多一步）。
+- **面板**：[`DownloadOptionsDialog.vue`](../src/modules/downloader/gui/components/DownloadOptionsDialog.vue) + [`download-options.ts`](../src/modules/downloader/gui/download-options.ts)（reactive 单例 + `openDownloadOptions()` promise API），挂在下载器 `app.vue`；[`file-selection.ts`](../src/modules/downloader/file-selection.ts) 放纯逻辑（分类、汇总、记忆 capture/apply、存储读写）与单测。根任务行显示「仅xxx」标签（`state.downloadOptions` → `useTaskView.selectionTag`）。
+- 没做（后续）：逐文件选择（要先整棵 expand 完的闸门）、按站点/每帖差异的选项。界面稿见 [`docs/design/mockups/file-selection-panel.html`](./design/mockups/file-selection-panel.html)。
+
+### 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| `npm test` | 30 个文件 / **266** 个用例通过（新增 file-selection 16、file-preview 7、policy 5、task 1） |
+| `npm run lint` / `typecheck` / `build` | 通过 |
+| Pawchive 端到端（aria2） | 88 文件帖子：面板 图片 86 / 压缩包 2（修复后不再列文字）；清空→压缩包→「下载 2 个文件」；细调只剩 zip→「下载 1 个文件」；上次选择为「文字」但本次没有时 fallback 提示并回退全部；全选确认后记忆清除；单 png 帖子确认 → 任务创建（aria2 下载中） |
+| 创作者页 | 选项按钮 → 帖子选择器 → 选项面板（`1 篇帖子 · 预计 1 个文件`）；主按钮路径未改 |
+| 踩坑 | 首版预览只按 `textContent` 设置列文字内容，aria2 下选了文字后任务 0 项——已按 `effectivePreferences` + `currentDownloadCapabilities()` 修掉 |
+
+### 后续修复：下载按钮的对齐、可点击区域与选项图标（同日）
+
+用户实机截图反馈：下载按钮掉到第二行、比 Flag 缩进一截；hover 有 pointer 的空白区域点了没反应；旁边的选项图标太小。
+
+- **根因**：`.post__actions` 是 block 流，`mount` 把宿主 `span.button` 设成了 `display:block`；站点 `.button` 自带 `padding: .5em 1em`（帖子页没覆盖）、`min-height/width:44px` 和 `cursor:pointer` → 按钮成块掉行、缩进 24px；且 pointer 覆盖整个 host 的 padding，但点击只绑在文字 `span` 上。创作者页也受 `min-height:44px` 影响（留了 15px 空白可 hover 不可点）。
+- **修法**：`pages.ts` 的两处 `containerStyles` 改 `display:'inline-block'` 并加 `padding:'0'` / `minHeight:'0'` / `minWidth:'0'`（帖子页补 padding）；`DownloadButton.vue` 把点击绑到外层 wrapper（选项按钮 `@click.stop`），整块内容可点。
+- **图标**：`SlidersIcon class="size-4"` 在项目 rem 缩放后只有 14px，而「下载」是 24px；改 `size-[1em]`（24px），按钮撑到 30.3×28.8，点击区域一起变大。
+- **顺序稳定**：Pawchive 服务端 HTML 的 `.post__actions` 只有 Flag，Favorite 是页面脚本后插的 → 我们的按钮有时会落在 Favorite 前面。`mountDownloadButton` 加 `MutationObserver`：有新兄弟节点插在后面就把 host 挪回末尾（host 被移除后自动 disconnect）。
+- **验证**：帖子页三者为同一行（Flag y=218 / Favorite y=218 / 下载 y=219，左起 462/578/738），host 与内容同尺寸 84×29（不再有空白可 hover 区），图标 24×24；创作者页 upload(637) / favorite(794) / 下载(954) 同一行且 host=内容。`npm run lint` / `typecheck` / `build` 通过。
+- **再修：分隔线被算进选项按钮的点击区域**（用户实测反馈）。原来分隔线是选项按钮的 `border-left`，属于按钮的 border box → 点线也弹面板。现在把分隔线变成独立的 `w-px` 的 `span`（`cursor-default`，不属于任何一侧），左侧下载按钮是独立的可点 `span`（`pr-1.5`），右侧选项 `button` 从分隔线右边开始（`pl-1.5`）；点线什么都不会发生。实测 83.5px 宽的按钮内：x+0..52 命中下载 span（pointer）、x+53 是 1px 分隔线（default）、x+54 起命中选项按钮（pointer）；点分隔线不弹面板也不建任务，点「下载」文字仍能正常建任务。
+
+### 后续微调：标题文案、可拖动标题栏的光标与字号（同日）
+
+- **标题**：`选择下载内容` → `选择内容下载`（zh-Hant `選擇內容下載`、en `Select content to download`），强调选完之后还要下载这个动作；折叠项 `按扩展名细调` → `扩展名`（zh-Hant `副檔名`、en `Extensions`）；分组标题 `下载类型（可多选）` → `按文件类型筛选下载`（zh-Hant `按檔案類型篩選下載`、en `Filter downloads by file type`）。
+- **标题栏光标**：PrimeVue Dialog 的 `draggable` 默认是 `true`。标题文字自身的 `cursor: auto` 落在文字上时浏览器显示的是 I-beam（像在选字），且拖动会选到文字——`volt/Dialog.vue` 的 `title` PT 加 `cursor-default select-none`，现在悬停是默认箭头。**只给 header 加 cursor 没用**：文字节点的 `cursor:auto` 不继承父级 cursor。所有用这个 volt Dialog 的弹窗一起生效。
+- **字号**（项目 rem 会随宽度缩放：本机 1280 宽实测 `text-xs` = 10.5px、`text-sm` = 12.25px、`text-base` = 14px）：面板里原来的 `text-xs` 都提到 `text-sm`（提示条、类型分组标题、类型计数、扩展名计数、扩展名文字及数量、底部已选文件数）；「扩展名」折叠标题 `text-sm` → `text-base`。
+- **下载类型多选**：已有的三态分类卡本来就支持连续多选（点第二个不会取消第一个）。实机验证：同时点「图片」「压缩包」→ 两枚 `aria-checked=true`、底部由 10/11 变 11/11、按钮变「下载全部 11 个文件」。补了 `gui/download-options.test.ts` 锁定「连续点选多个类型会叠加，再点只取消那个类型」。
+- **验证**：`npm run lint` / `typecheck` / `test`（31 个文件 / 267 个用例）通过；`build` 后写入本地 VM 脚本 327，实机读回标题、cursor 与计算字号。
+- **扩展名从哪来**（同日答疑）：按「文件名最后一个点之后」取扩展名并转小写，不读 MIME、不看 URL 查询参数、也不嗅探文件内容。预览用 `file-preview.ts` 的 `previewFileName()`：`name` → `path` 的 basename → `temp_download_url` / `temp_url` 的 pathname basename（URL 解码）；正式筛选用展开时 `post-resource.ts` 的 `resolveFileName()`（同一套规则）得到的候选名，`policy.resolveFiles` 取 `extensionOfFileName(candidate.variants[0].name)`。两者名字都没有扩展名（例如临时直链是 `/download/<id>` 且 API 没给 `name`/`path`）→ 扩展名 `''`，面板归在「其他」下、显示为「无扩展名」，只能勾「无扩展名」或「其他」选中它；文字内容是内部生成的 `content.<txt|html>`，按设置里的文字格式计。因此 URL 只是最后的文件名兜底来源，不是判断依据；不做内容嗅探。
+
+### 后续调整：「自定义下载」命名、精简弹窗与记住选项的设置开关（同日）
+
+- **入口文案**：按钮的 `title` / `aria-label`（i18n `downloader.download-options.button-label`）由「下载选项…」改为「自定义下载」（zh-Hant「自訂下載」、en `Custom download`），避免看起来像打开设置页；弹窗标题仍是「选择内容下载」。
+- **去掉两块 UI**：顶部「N 篇帖子 · 预计 M 个文件」的 summary 行，以及「已沿用上次的选择 / 部分类型没有 / 都没有 → 已改为全部」的 notice 条。`DownloadOptionsRequest.postCount`、`downloadOptions.postCount`、`summaryText`、`noticeText` 一起删掉；`applyRememberedSelection()` 只返回选中的扩展名数组（不再产 notice），语义仍是「有缺失只选还在的、全没有就回到全部」。底部「已选 N / M 个文件」和按钮上的数量保留。
+- **设置项**：下载器设置新增开关 `downloader.rememberDownloadOptions`（默认 `true`，label「记住上次的下载选项」，排在「同时下载帖子的文字内容」之后）。`readRememberedSelection` / `saveRememberedSelection` 在开关关闭时直接跳过（读视为无记忆 → 打开面板默认全选；确认也不回写），**不删除已有记录**，重新打开开关即可恢复。
+- **通用命名**：上次选择的存储键 `downloader.lastFileSelection` → `downloader.lastDownloadOptions`，类型 `RememberedFileSelection` → `RememberedDownloadOptions`（当前字段仍只有 `categories` / `extensions`，以后的自定义下载选项继续往这个对象里加）。**不做旧键迁移**：核对 git 后确认这个功能全部在未提交的工作区里，HEAD（v1.13.0，最新 tag）不含任何 `lastFileSelection` 代码，用户从未拿到过旧键；只在开发机本地手动把旧值改写到新键即可。
+- **文档**：`README.src.md` 特性行改为「自定义下载」并补充设置开关，`npm run readme` 重生成；AGENTS 的键名同步更新。
+- **验证**：`npm run lint` / `typecheck` / `test`（31 个文件 / 269 个用例）`build` 通过；实机确认入口的 `title`/`aria-label` 为「自定义下载」、弹窗顶部 summary 与 notice 两块已消失；新增单测覆盖「开关关闭后不读取也不写入、已有记忆保留」。设置页开关没有在浏览器里点开验证（只能从脚本菜单进入），注册与绑定由 typecheck 保证。
+- **设置说明再改**（同日答疑）：并没有另一份「默认选项」配置——无记忆时 `applyRememberedSelection(null, presentExts)` 就是全选本次出现的所有扩展名（等价于不限类型）。把含义不明的「重置为默认选项」改为「关闭后，自定义下载默认全选」（zh-Hant「關閉後，自訂下載預設全選」、en `When off, Custom download selects all by default`），三种语言同步。
+
+---
+
 ## 2026-12-11：zip 交付的后续修复（下载 0 字节、改绑、手动入口）
 
 上一版（[2026-12-10](#2026-12-10浏览器内置下载器新增下载为-zip-文件)）在 Pawchive 上做端到端验证后，修掉下面这些。

@@ -51,7 +51,7 @@ const theme = ref<DialogPassThroughOptions>({
         text-surface-700 dark:text-surface-0 shadow-lg
         p-maximized:w-screen p-maximized:h-screen p-maximized:top-0 p-maximized:start-0p-maximized: max-h-full p-maximized:rounded-none`,
     header: `flex items-center justify-between shrink-0 p-5`,
-    title: `font-semibold text-xl`,
+    title: `font-semibold text-xl cursor-default select-none`,
     headerActions: `flex items-center gap-2`,
     content: `overflow-y-auto pt-0 px-5 pb-5 p-maximized:grow`,
     footer: `shrink-0 pt-0 px-5 pb-5 flex justify-end gap-2`,

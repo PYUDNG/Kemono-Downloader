@@ -7,11 +7,11 @@ A modern Pawchive/Kemono downloader userscript that provides a beautiful UI, mul
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-7.1-646cff?logo=vite)](https://vitejs.dev/)
 
-> If you encounter errors or have feature suggestions, feel free to [open an issue](https://github.com/PYUDNG/Kemono-Downloader/issues) to discuss and resolve them together.
+> If you encounter errors or have feature suggestions, feel free to [open an issue](https://github.com/PYUDNG/Kemono-Downloader/issues) to discuss and resolve them together
 
 ## ✨ Features
 
-### 🎨 Modern Interface
+### 🎨 Modern UI
 - Modern UI design based on PrimeVue and Tailwind CSS
 - Responsive layout, supporting desktop and mobile
 - Dark/light theme support
@@ -21,7 +21,8 @@ A modern Pawchive/Kemono downloader userscript that provides a beautiful UI, mul
 - Multi-site support: Pawchive, Kemono
 - Batch download support
 - Multiple downloader options: browser built-in downloader, File System API, Aria2
-- The browser built-in downloader supports packaging a single download into one zip file (preserving custom directory structure, suitable for devices like phones that cannot create directories directly)
+- The browser built-in downloader supports packaging a download into a single zip file (preserving the custom directory structure, suitable for devices such as phones that cannot create directories directly)
+- Filter content to download by file type: after clicking "Custom Download", select multiple types or fine-tune by extension; you can toggle in settings whether to remember the last options
 - Smart filename handling
 - Download progress display
 - Download task management
@@ -53,14 +54,15 @@ A modern Pawchive/Kemono downloader userscript that provides a beautiful UI, mul
 
 
 
+
 ## 📄 License
 
 This project is licensed under the [GPL-3.0](https://spdx.org/licenses/GPL-3.0-or-later.html) license.
 
-## 🙏 Acknowledgements
+## 🙏 Acknowledgments
 
 - [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) - Vite plugin for building userscripts
-- [Pixiv Downloader](https://github.com/drunkg00se/Pixiv-Downloader/) - Downloader for multiple sites including Pixiv
+- [Pixiv Downloader](https://github.com/drunkg00se/Pixiv-Downloader/) - A downloader for multiple sites including Pixiv
 - [Vue.js](https://vuejs.org/) - Progressive JavaScript framework
 - [PrimeVue](https://primevue.org/) - Next-generation Vue UI component library
 - [Tailwind CSS](https://tailwindcss.com/) - Utility-first CSS framework
@@ -71,7 +73,7 @@ This project is licensed under the [GPL-3.0](https://spdx.org/licenses/GPL-3.0-o
 
 ## ✉️ Issues and Feedback
 
-You are welcome to reach out through the following channels:
+You are welcome to reach out via:
 
 - Submit a [GitHub Issue](https://github.com/Kemono-Downloader/issues)
 - Submit a [Pull Request](https://github.com/PYUDNG/Kemono-Downloader/pulls)

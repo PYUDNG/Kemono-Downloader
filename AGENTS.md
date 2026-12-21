@@ -72,6 +72,8 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 7. **文件选择只有策略层说了算**
    站点适配器只产出候选 `FileCandidate { role, kind, variants }`（“有什么、有哪些版本”），由 `policy.resolveFiles` 决定：要不要（偏好）→ 能不能（引擎能力）→ 要哪个版本（`txt`/`html`、`thumbnail`/`original`）。适配器**不读偏好**，`ExpandFn` 也没有 `preferences` 参数；不要在任何站点代码里按偏好裁剪产出（例如“用户不要封面就不产生封面候选”），否则策略层会被绕过。`FileVariant.create()` 是惰性的，只有被选中的版本会构造。
    引擎做不到的偏好按“不要”处理（`effectivePreferences`）：设置页已把该选项禁用并显示为“不下载”，所以这类丢弃记 `preference`、不弹「已跳过」；任务行的「已跳过 N 项（当前下载器不支持）」只留给偏好解释不了的能力缺口。
+   - **每次下载的「下载选项」也只由策略层筛选**：`DownloadOptions { extensions: string[] | null }` 是「下载选项」弹窗的产物，经 `downloadResource(…, downloadOptions)` → `provider.download(…, downloadOptions)` → `ResourceTaskOptions.downloadOptions` 传到 `buildFileTasks()`，作为第 4 个参数交给 `resolveFiles()`（在角色偏好之后、引擎能力之前按扩展名过滤，丢弃记 `preference`）。它跟着任务走（并镜像到 `state.downloadOptions` 供任务行显示）：改绑重建文件任务、展开失败重试都会继续套用同一次选择；**不要**在 provider/transport 里再过滤，也**不要**写进全局偏好/设置（否则之后的下载与改绑会漂移）。`extensions: null` 是「不限」而不是「空」——选中的正好是本次出现的全部类型时要转成 `null`，否则预览没列出的扩展名（如创作者列表预览缺的文字内容）会被悄悄筛掉。
+   - 「下载选项」里的类型统计只是**预览**（来自列表接口已有的附件名 / 帖子详情的 `content`，见 `sites/kemono-family/file-preview.ts`），权威清单仍只由 expand 产出；预览要先过 `effectivePreferences(readDownloadPreferences(), currentDownloadCapabilities())`（aria2 没有 `save`，不改会把文字内容列成可选却一个都下不来）。「上次选择」是 UI 记忆（`downloader.lastDownloadOptions`，整类按类别、零散按扩展名记），由 `gui/download-options.ts` 读写，**不要**当偏好读进 `resolveFiles`。它受设置项 `downloader.rememberDownloadOptions` 控制（默认开，关闭时读写都跳过、已有记录保留）。
 
 8. **“能不能修”只有传输层说了算**
    传输失败后，如果用户能就地修好环境（例如 FSA 重新选一次下载目录），由 `Transport.recover(task, error)` 返回 `TaskRecovery`；文件任务落定为最终失败时 `taskEvents` 广播，GUI（`TaskRecoveryDialog`）据此提示并提供「修复后重试」，右键菜单复用同一个动作。**不要**在 GUI 里写“如果是 fsa 且错误是 permission 就……”，也不要拿 `retryFailed()` 当修复后的重试入口——权限/文件系统错误本身是 `retryable: false`，一键重试默认会跳过它们。
@@ -95,6 +97,12 @@ docs/                        # 设计说明与开发留痕（见 docs/README.md�
 | 引擎改绑不要作废资源 | 容器改绑（`BaseResourceTask.rebind`）只换执行层：`engine`/`capabilities`/叶子工厂 + 按新能力重建本层文件任务。**不要**把 `phase` 打回 `init` 或用新 `fileTaskFactory` 重建整棵树——那会触发重新展开（每个子资源一次 API 请求），也会丢掉已展开的资源 |
 | 改绑必须校验目标引擎能力 | 文件任务改绑前用 `canRebindWith(task, capabilities)` 校验写入通道（aria2 不能 `save`），不通过就**拒绝并提示**；不要用“换一条通道悄悄做完”的兜底（如把保存任务丢给浏览器下载），那会让能力表变成谎言 |
 | 给任务加 UI 可见的可变字段 | 任务实例是 `markRaw` 的，普通字段改了 Vue 不会更新；要参与渲染的状态放进 `state`（如 `state.engine`），不要放在实例字段上 |
+| 改绑/重试后「下载选项」丢了 | 选择存在 `ResourceTaskOptions.downloadOptions`（全树共享的同一个 options 对象），`rebuildFileTasks()` / 重新展开都会再走 `resolveFiles`；只在创建任务时过滤一次、或把它塞进闭包，都会在改绑后失效 |
+| 「下载选项」把全部选中转成空数组 | `extensions: []` 是「什么都不要」，`null` 才是「不限」；确认按钮在 0 项时禁用，但别把这层保证写进策略层 |
+| 「上次选择」没动就确认 | 不动选择直接确认应保留原来的记忆（不重写）：只有动过选择才 `captureRememberedSelection` 回写，否则一次只含图片的批次会把「仅图片」记忆冲成「全部」 |
+| 「记住上次选择」的设置与存储键 | 记忆存在通用的 `downloader.lastDownloadOptions`（类型 `RememberedDownloadOptions`，以后的自定义下载选项继续往这个对象加字段），开关是 `downloader.rememberDownloadOptions`（默认开）。关闭时 `readRememberedSelection` 返回 null、`saveRememberedSelection` 跳过，但不清已有记录。文件类型筛选功能从未发布过，**没有**旧键迁移逻辑（开发期用过的 `lastFileSelection` 只在本地手动处理） |
+| 下载按钮挂进宿主后错位 / 点击范围不对 | 宿主站点 `.button` 自带 padding / min-width / min-height / cursor（Pawchive 的 `.post__actions` 还是 block 流）。`pages.ts` 的 `containerStyles` 要覆盖成 `display:'inline-block'` 并清掉 padding/min；点击绑到最外层 wrapper；站点脚本后插的按钮（Favorite）靠 `mount.ts` 的 MutationObserver 把 host 挪回末尾 |
+| Dialog 标题栏可拖动，但悬停是选字的 I-beam | PrimeVue Dialog 默认 `draggable: true`。标题文字节点自身 `cursor:auto` 落在文字上会显示 I-beam；只给 header 设 cursor 不会继承到文字。`volt/Dialog.vue` 的 `title` PT 已加 `cursor-default select-none`（所有弹窗共用）；新增弹窗不要再用自己的 title 样式覆盖掉这两个类 |
 | 测试里的 `vi.mock` | 下载器相关单测需 mock `@/i18n/main.js`、`@/styling.js`、toast；见 `types/base/bulk.test.ts` 顶部 |
 | 本地 Node 版本高于 CI | 代码与测试用了 `Promise.withResolvers`（Node 22+）。CI 曾配 Node 20，结果 `lint`/`typecheck` 全过、`test` 全挂。改 CI 的 `node-version` 时别低于 `package.json` 的 `engines` |
 | `queryPermission` 是 `granted` 就以为能写 | 授权记录不等于磁盘可写（卷只读、目录被移走、系统授权被收回）。`fsaTransport.run` 在 `fetch` 之前用 `verifyDirectoryWritable()` 往目标目录写 1 字节探测文件再删除，失败即判本次任务不可写；不要退回“只查权限” |

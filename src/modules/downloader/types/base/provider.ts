@@ -1,4 +1,4 @@
-import type { DownloadTarget, ExpandFn, Resource, TaskLike } from "../model.js";
+import type { DownloadOptions, DownloadTarget, ExpandFn, Resource, TaskLike } from "../model.js";
 import { BaseFileTask, BaseResourceTask } from "./task.js";
 import type { BulkRetryHandle } from "./task-store.js";
 import { TaskStore } from "./task-store.js";
@@ -73,9 +73,10 @@ export abstract class BaseDownloadProvider {
      * @param resource 站点 adapter 解析出的资源（stub或已展开）
      * @param expand 站点 adapter 提供的展开函数
      * @param template 文件名模板（已按站点优先级解析）
+     * @param downloadOptions 本次下载的选项（如「只下载图片」的文件类型筛选）；缺省 = 不筛选
      * @returns 任务ID
      */
-    abstract download(resource: Resource, expand: ExpandFn, template: string): PromiseOrRaw<string>;
+    abstract download(resource: Resource, expand: ExpandFn, template: string, downloadOptions?: DownloadOptions): PromiseOrRaw<string>;
 
     /**
      * 重试单个任务（等价 UI 行内重试）
@@ -121,6 +122,8 @@ export interface ResourceTaskCreationOptions {
     expand: ExpandFn;
     template: string;
     fileTaskFactory: (parent: BaseResourceTask, target: DownloadTarget) => BaseFileTask;
+    /** 本次下载的选项（如文件类型筛选）；缺省 = 不筛选 */
+    downloadOptions?: DownloadOptions;
 }
 
 /**
@@ -137,5 +140,6 @@ export function createResourceTask(
         template: options.template,
         expand: options.expand,
         fileTaskFactory: options.fileTaskFactory,
+        downloadOptions: options.downloadOptions,
     });
 }

@@ -3,8 +3,7 @@
 [English](/readme/README.en.md) [简体中文](/readme/README.zh-Hans.md) [繁體中文](/readme/README.zh-Hant.md)
 
 
-
-一個現代化的Pawchive/Kemono下載器使用者腳本，提供美觀的UI介面、多種下載器和高度自訂功能。
+一個現代化的Pawchive/Kemono下載器使用者腳本，提供美觀的UI介面、多種下載器與高度自訂功能。
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vue.js)](https://vuejs.org/)
@@ -17,7 +16,7 @@
 
 ### 🎨 現代化介面
 - 基於PrimeVue和Tailwind CSS的現代化UI設計
-- 響應式佈局，支援桌面和行動端
+- 響應式版面配置，支援桌面與行動裝置
 - 深色/淺色主題支援
 - 多語言支援
 
@@ -25,7 +24,8 @@
 - 多站點支援：Pawchive、Kemono
 - 批次下載支援
 - 多種下載器選擇：瀏覽器內建下載器、File System API、Aria2
-- 瀏覽器內建下載器支援把一次下載打包成一個 zip 檔案（保留自訂目錄結構，適合手機等無法直接建目錄的裝置）
+- 瀏覽器內建下載器支援將一次下載打包成一個 zip 檔案（保留自訂目錄結構，適合手機等無法直接建立目錄的裝置）
+- 可依檔案類型篩選要下載的內容：點「自訂下載」後依類型多選或依副檔名微調；可在設定中開關是否記住上次的選項
 - 智慧型檔案名稱處理
 - 下載進度顯示
 - 下載任務管理
@@ -39,7 +39,7 @@
 - 型別安全的TypeScript開發
 - 現代化的Vue 3 Composition API
 - 單元測試（Vitest）與程式碼品質檢查（ESLint）
-- GitHub Actions 自動建置與發佈
+- GitHub Actions 自動建置與發布
 - 自動化的建置流程
 - 開發伺服器支援HTTPS
 
@@ -58,10 +58,10 @@
 
 腳本核心與具體網站解耦，透過兩層抽象適配任意網站：
 
-1. **Site Adapter（站點適配層）**：每個受支援的網站實作一個 adapter，負責頁面識別（URL匹配與生命週期）、資源提取與提交下載意圖；
+1. **Site Adapter（站點適配層）**：每個受支援的網站實作一個 adapter，負責頁面識別（URL比對與生命週期）、資源擷取與提交下載意圖；
 2. **Download Provider（下載交付層）**：負責將下載意圖真正交付給使用者，目前提供瀏覽器內建、File System API 與 Aria2 三種下載方式。
 
-目前已經實作 Pawchive 與 Kemono 兩個站點 adapter。基於該架構，理論上可以擴展支援任意網站。
+目前已經實作 Pawchive 與 Kemono 兩個站點 adapter。基於該架構，理論上可以擴充支援任意網站。
 
 
 
@@ -87,7 +87,7 @@ git clone https://github.com/PYUDNG/Kemono-Downloader.git
 cd kemono-downloader
 ```
 
-2. **安裝依賴**
+2. **安裝相依套件**
 ```bash
 npm install
 # 或
@@ -113,7 +113,7 @@ yarn build
 建置完成後，會在專案`/dist/`目錄產生 `kemono-downloader.(min|greasyfork)?.user.js` 檔案，可以透過以下步驟安裝：
 - 開啟任一建置產物，複製其中全部程式碼內容
 - 安裝Tampermonkey或Violentmonkey瀏覽器擴充功能
-- 在擴充功能管理器中點擊「新增腳本」
+- 在擴充功能管理器中點擊"新增腳本"
 - 貼上建置產生的使用者腳本內容## 📁 專案結構
 
 ```
@@ -121,12 +121,12 @@ kemono-downloader/
 ├── src/
 │   ├── components/         # 公用Vue元件（DownloadButton/ListItem/TabLayout）
 │   ├── modules/            # 腳本內部功能模組（settings/api/downloader/debugging/self）
-│   ├── sites/              # 站點適配層（site adapter，可插拔擴展任意網站）
+│   ├── sites/              # 站點適配層（site adapter，可插拔擴充任意網站）
 │   │   ├── types.ts        # 通用Site契約（hosts/modules/resolve/expand）
 │   │   ├── main.ts         # 站點註冊表與detectSite
 │   │   ├── kemono.ts       # Kemono站點adapter
 │   │   ├── pawchive.ts     # Pawchive站點adapter
-│   │   └── kemono-family/  # Kemono系共享實現（API/頁面流程/類型/元件）
+│   │   └── kemono-family/  # Kemono系共享實作（API/頁面流程/類型/元件）
 │   ├── utils/              # 工具函式
 │   ├── volt/               # PrimeVue元件封裝
 │   ├── main.ts             # 應用入口
@@ -134,10 +134,10 @@ kemono-downloader/
 │   └── loader-actions.ts   # 模組生命週期動作判定
 ├── build-utils/            # 建置工具
 ├── scripts/                # 建置腳本
-├── server/                 # 開發伺服器配置
-├── package.json            # 專案配置
-├── vite.config.ts          # Vite配置
-└── tsconfig.json           # TypeScript配置
+├── server/                 # 開發伺服器設定
+├── package.json            # 專案設定
+├── vite.config.ts          # Vite設定
+└── tsconfig.json           # TypeScript設定
 ```
 
 ## 🛠️ 技術棧
@@ -192,8 +192,8 @@ npm run build
 每條更新內容應當在列表項開頭處標明更新類型，並用英文冒號+空格（`: `）隔開：
 | 更新類型       | 描述                                                 |
 | :------------- | :--------------------------------------------------- |
-| `feat`         | 新功能添加                                           |
-| `improvement`  | 已有功能改進                                         |
+| `feat`         | 新功能新增                                           |
+| `improvement`  | 既有功能改進                                         |
 | `code`         | 功能無變化，僅程式碼（包含註解）修改（程式碼最佳化等）     |
 | `performance`  | 功能無變化，僅效能改進                               |
 | `bug fix`      | 修復bug                                              |
@@ -221,13 +221,13 @@ commit訊息範例：
 
 本專案採用 [GPL-3.0](https://spdx.org/licenses/GPL-3.0-or-later.html) 授權條款。## 🙏 致謝
 
-- [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) - 用於構建使用者腳本的 Vite 外掛
-- [Pixiv Downloader](https://github.com/drunkg00se/Pixiv-Downloader/) - 適用於包括 Pixiv 在內的多站點的下載器
+- [vite-plugin-monkey](https://github.com/lisonge/vite-plugin-monkey) - 用於建置使用者腳本的 Vite 外掛
+- [Pixiv Downloader](https://github.com/drunkg00se/Pixiv-Downloader/) - 適用於包含 Pixiv 在內的多站點下載器
 - [Vue.js](https://vuejs.org/) - 漸進式 JavaScript 框架
-- [PrimeVue](https://primevue.org/) - 下一代 Vue UI 元件庫
+- [PrimeVue](https://primevue.org/) - 次世代 Vue UI 元件庫
 - [Tailwind CSS](https://tailwindcss.com/) - 實用優先的 CSS 框架
-- [Vite](https://vitejs.dev/) - 下一代前端構建工具
-- [Tampermonkey](https://www.tampermonkey.net/) - 流行的使用者腳本管理器
+- [Vite](https://vitejs.dev/) - 次世代前端建置工具
+- [Tampermonkey](https://www.tampermonkey.net/) - 熱門的使用者腳本管理器
 - [Violentmonkey](https://violentmonkey.github.io/) - 開源的使用者腳本管理器
 
 
@@ -241,4 +241,4 @@ commit訊息範例：
 
 ---
 
-**注意**: 本專案僅供學習和研究使用，請遵守相關網站的使用條款和版權規定。
+**注意**: 本專案僅供學習與研究使用，請遵守相關網站的使用條款與著作權規定。

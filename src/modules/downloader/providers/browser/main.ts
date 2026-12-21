@@ -2,7 +2,7 @@ import { download, logger as globalLogger, saveAs } from "@/utils/main.js";
 import { createFileTaskFactory } from "../../types/base/task.js";
 import { BaseDownloadProvider, createResourceTask } from "../../types/base/provider.js";
 import type { Transport } from "../../types/base/transport.js";
-import type { ExpandFn, Resource } from "../../types/model.js";
+import type { DownloadOptions, ExpandFn, Resource } from "../../types/model.js";
 import type { ProviderType } from "../../types/base/provider.js";
 import { onModuleRegistered, registerGroup, registerItem } from "@/modules/settings/main.js";
 import i18n, { i18nKeys } from "@/i18n/main.js";
@@ -145,9 +145,10 @@ export default class BrowserDownloadProvider extends BaseDownloadProvider {
      * @param resource 站点 adapter 解析出的资源
      * @param expand 展开函数
      * @param template 文件名模板
+     * @param downloadOptions 本次下载的选项（如文件类型筛选）
      * @returns 任务ID
      */
-    async download(resource: Resource, expand: ExpandFn, template: string): Promise<string> {
+    async download(resource: Resource, expand: ExpandFn, template: string, downloadOptions?: DownloadOptions): Promise<string> {
         // 未开启「下载为 zip」：与以前完全一样，逐个文件交给浏览器下载
         if (!isZipEnabled()) {
             const plain = createResourceTask(this, {
@@ -155,6 +156,7 @@ export default class BrowserDownloadProvider extends BaseDownloadProvider {
                 expand,
                 template,
                 fileTaskFactory: createFileTaskFactory(browserTransport),
+                downloadOptions,
             });
             this.tasks.push(plain);
             this.runWithRetry(plain);
@@ -170,6 +172,7 @@ export default class BrowserDownloadProvider extends BaseDownloadProvider {
             expand,
             template,
             fileTaskFactory: createFileTaskFactory(transport),
+            downloadOptions,
         });
         task.state.bundled = true;
         packager.attach(task);

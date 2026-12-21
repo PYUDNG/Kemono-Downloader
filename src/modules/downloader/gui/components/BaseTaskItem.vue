@@ -109,7 +109,7 @@ defineSlots<{
  * @param num 进度数值
  */
 const toProgressString = (num: number) => num > -1 ? num.toString() : t($common.$unknown);
-const { statusView, statusText, hasPercentage, percent, errorText, errorTooltip, retryLabel, droppedHint, droppedTooltip } = useTaskView(task);
+const { statusView, statusText, hasPercentage, percent, errorText, errorTooltip, retryLabel, droppedHint, droppedTooltip, selectionTag } = useTaskView(task);
 const progress = computed(() => Object.assign({
     color: statusView.value.color,
     percentage: percent.value,
@@ -251,6 +251,13 @@ function openMenu(e: Event): void {
                     <slot name="title" :task="task">
                         {{ task.name }}
                     </slot>
+                    <!-- 本次下载的文件类型选择（只展示在根任务上） -->
+                    <span
+                        v-if="selectionTag && !isSubtask"
+                        class="shrink-0 rounded bg-highlight px-1.5 py-0.5 text-xs font-normal text-primary"
+                    >
+                        {{ selectionTag }}
+                    </span>
                     <!-- 下载器徽标：根任务恒显示；子任务只在引擎已脱离本树（改绑过）时显示 -->
                     <span
                         v-if="showEngineBadge"

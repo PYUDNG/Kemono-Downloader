@@ -17,7 +17,7 @@ vi.mock('@/styling.js', () => ({
 import { globalStorage } from '@/storage.js';
 import { BaseFileTask, BaseResourceTask } from './task.js';
 import { singleCandidate } from '../../policy.js';
-import type { DownloadTarget, ExpandFn, Resource } from '../model.js';
+import type { DownloadOptions, DownloadTarget, ExpandFn, Resource } from '../model.js';
 
 const storage = globalStorage.withKeys('downloader');
 
@@ -81,6 +81,7 @@ function makeResourceTask(options?: {
     template?: string;
     capabilities?: string[];
     fileTaskFactory?: (parent: BaseResourceTask, target: DownloadTarget) => BaseFileTask;
+    downloadOptions?: DownloadOptions;
 }) {
     const expand = options?.expand ?? vi.fn(async (resource: Resource) => {
         resource.name = 'Test Resource';
@@ -99,6 +100,7 @@ function makeResourceTask(options?: {
         template: options?.template ?? '{Name}',
         expand,
         fileTaskFactory: options?.fileTaskFactory ?? ((parent, target) => new FakeFileTask(parent, target)),
+        downloadOptions: options?.downloadOptions,
     });
     return { task, resource, expand };
 }
@@ -278,5 +280,21 @@ describe('BaseResourceTask', () => {
         expect(task.progress.finished).toBe(1);
         // 子资源的文件任务也存在
         expect((task.subTasks[0] as BaseResourceTask).subTasks).toHaveLength(1);
+    });
+
+    it('下载选项按扩展名构建文件子任务，并在 state 上保留（供任务行展示）', async () => {
+        const { task } = makeResourceTask({
+            files: [
+                singleCandidate({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://x/a.jpg' }),
+                singleCandidate({ kind: 'download', name: 'b.mp4', path: '/b.mp4', url: 'https://x/b.mp4' }),
+            ],
+            downloadOptions: { extensions: ['jpg'] },
+        });
+        await task.init;
+
+        expect(task.subTasks).toHaveLength(1);
+        expect((task.subTasks[0] as BaseFileTask).target.path).toBe('a.jpg');
+        expect(task.state.downloadOptions).toEqual({ extensions: ['jpg'] });
+        expect(task.state.dropped).toHaveLength(1);
     });
 });

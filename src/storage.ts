@@ -2,6 +2,7 @@ import { GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_addValueCha
 import { deepEqual, HintedString, UserscriptStorage } from "@/utils/main.js";
 import { ref, watch } from "vue";
 import type { ProviderType } from "./modules/downloader/types/base/provider.js";
+import type { RememberedDownloadOptions } from "./modules/downloader/types/model.js";
 import { LogPage } from "./modules/debugging/types.js";
 
 /**
@@ -57,6 +58,16 @@ export const globalStorage = new UserscriptStorage(
              * 是否下载文字内容
              */
             textContent: 'none' as 'none' | 'txt' | 'html',
+
+            /**
+             * 是否记住「自定义下载」的上次选项
+             */
+            rememberDownloadOptions: true as boolean,
+
+            /**
+             * 上次在「自定义下载」里确认的选项（目前含文件类型筛选；只在下次打开面板时沿用；null = 未记录/不限）
+             */
+            lastDownloadOptions: null as RememberedDownloadOptions | null,
 
             /**
              * 自动重试次数

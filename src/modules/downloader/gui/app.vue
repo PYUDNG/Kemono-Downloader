@@ -10,6 +10,7 @@ import TaskItem from './components/TaskItem.vue';
 import TaskConfirmDialog from './components/TaskConfirmDialog.vue';
 import TaskRecoveryDialog from './components/TaskRecoveryDialog.vue';
 import TaskMenuHost from './components/TaskMenuHost.vue';
+import DownloadOptionsDialog from './components/DownloadOptionsDialog.vue';
 import { providerInjectionKey } from './utils';
 import { i18nKeys } from '@/i18n/utils.ts';
 import { collectErrorLeaves, firstError } from '../types/base/state.ts';
@@ -172,4 +173,5 @@ function cancelBulkRetry() {
     <TaskConfirmDialog host="main" />
     <TaskRecoveryDialog host="main" />
     <TaskMenuHost host="main" />
+    <DownloadOptionsDialog />
 </template>

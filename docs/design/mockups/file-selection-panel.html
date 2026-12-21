@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>选择下载内容 · 界面稿</title>
+<style>
+  :root{
+    color-scheme: light;
+    --page-bg:#f4f4f5;
+    --surface:#ffffff;
+    --surface-2:#fafafa;
+    --surface-3:#f4f4f5;
+    --text:#3f3f46;
+    --text-strong:#18181b;
+    --muted:#71717a;
+    --border:#e4e4e7;
+    --primary:#ea712f;
+    --primary-hover:#d9480f;
+    --primary-contrast:#ffffff;
+    --primary-soft:#fff7ed;
+    --primary-soft-border:#fed7aa;
+    --highlight-text:#b43409;
+    --mask:rgba(0,0,0,.5);
+    --shadow:0 10px 15px -3px rgba(0,0,0,.1),0 4px 6px -4px rgba(0,0,0,.1);
+    --fake:#e4e4e7;
+    --ghost-border:#d4d4d8;
+  }
+  html.dark{
+    color-scheme: dark;
+    --page-bg:#09090b;
+    --surface:#18181b;
+    --surface-2:#09090b;
+    --surface-3:#27272a;
+    --text:#fafafa;
+    --text-strong:#ffffff;
+    --muted:#a1a1aa;
+    --border:#3f3f46;
+    --primary:#fb923c;
+    --primary-hover:#fdba74;
+    --primary-contrast:#18181b;
+    --primary-soft:rgba(251,146,60,.16);
+    --primary-soft-border:rgba(251,146,60,.45);
+    --highlight-text:rgba(255,255,255,.87);
+    --mask:rgba(0,0,0,.6);
+    --fake:#27272a;
+    --ghost-border:#3f3f46;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{
+    margin:0;
+    font-family: ui-sans-serif, system-ui, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    background:var(--page-bg);
+    color:var(--text);
+    font-size:14px;
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 24px 72px}
+  .top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:8px}
+  h1{font-size:20px;font-weight:600;color:var(--text-strong);margin:0 0 6px}
+  .sub{color:var(--muted);font-size:13px;margin:0;max-width:640px}
+  .memory-line{font-size:12px;color:var(--muted);margin-top:6px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+  .tool-control{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+  .tool-control select{
+    font:inherit;font-size:12.5px;color:var(--text);background:var(--surface);
+    border:1px solid var(--border);border-radius:8px;padding:5px 8px;
+  }
+  .tool-btn{
+    font:inherit;font-size:12.5px;cursor:pointer;color:var(--text);
+    background:var(--surface);border:1px solid var(--border);border-radius:8px;
+    padding:6px 10px;transition:background .15s;
+  }
+  .tool-btn:hover{background:var(--surface-3)}
+  section{margin-top:28px}
+  .sec-title{
+    font-size:13px;font-weight:600;color:var(--text-strong);
+    margin:0 0 10px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;
+  }
+  .sec-title .hint{font-weight:400;color:var(--muted);font-size:12.5px}
+
+  /* 入口按钮 */
+  .hostbar{
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;
+    padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  }
+  .host-left{display:flex;align-items:center;gap:10px;min-width:0}
+  .avatar{width:34px;height:34px;border-radius:999px;background:var(--fake);flex:none}
+  .host-name{font-weight:600;color:var(--text-strong)}
+  .host-meta{color:var(--muted);font-size:12px}
+  .split{
+    display:inline-flex;align-items:stretch;flex:none;
+    border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface);
+  }
+  .split .main{
+    display:inline-flex;align-items:center;gap:6px;padding:7px 12px;
+    background:transparent;border:0;color:var(--primary);
+    font:inherit;font-weight:600;cursor:pointer;transition:background .15s;
+  }
+  .split .main:hover{background:var(--primary-soft)}
+  .split .opt{
+    display:inline-flex;align-items:center;justify-content:center;width:34px;
+    border:0;border-left:1px solid var(--border);background:transparent;
+    color:var(--muted);cursor:pointer;transition:background .15s,color .15s;
+  }
+  .split .opt:hover{background:var(--primary-soft);color:var(--primary)}
+  .icon-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
+  .icon-opt{
+    display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:12px;color:var(--text);
+    background:var(--surface);border:1px solid var(--border);border-radius:8px;
+    padding:4px 9px;cursor:pointer;transition:background .15s,color .15s,border-color .15s;
+  }
+  .icon-opt:hover{background:var(--surface-3)}
+  .icon-opt.active{border-color:var(--primary);color:var(--primary);background:var(--primary-soft)}
+  .icon-opt .rec{font-size:10px;color:var(--muted)}
+  .paths{margin-top:12px;display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--muted)}
+  .path{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .path .k{
+    min-width:74px;text-align:center;font-weight:600;color:var(--text);font-size:12px;
+    background:var(--surface-3);border:1px solid var(--border);padding:2px 8px;border-radius:6px;
+  }
+  .path .step{padding:2px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+  .path .step.strong{font-weight:600;color:var(--text-strong)}
+  .path .arrow{color:var(--muted)}
+
+  /* 面板舞台 */
+  .stage{
+    position:relative;border:1px solid var(--border);border-radius:12px;overflow:hidden;
+    background:var(--surface);height:620px;
+  }
+  .fakepage{position:absolute;inset:0;padding:18px 22px;display:flex;flex-direction:column;gap:14px}
+  .fakebar{height:38px;border-radius:8px;background:var(--fake)}
+  .fakeline{height:12px;border-radius:6px;background:var(--fake);opacity:.7}
+  .mask{
+    position:absolute;inset:0;background:var(--mask);
+    display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto;
+  }
+  .dialog{
+    width:min(560px,100%);background:var(--surface);border:1px solid var(--border);
+    border-radius:12px;box-shadow:var(--shadow);color:var(--text);
+  }
+  .dialog.flash{animation:flash .9s ease}
+  @keyframes flash{0%,100%{box-shadow:var(--shadow)}40%{box-shadow:0 0 0 3px var(--primary-soft-border),var(--shadow)}}
+  .dlg-header{display:flex;align-items:center;justify-content:space-between;padding:20px 20px 12px}
+  .dlg-title{font-size:20px;font-weight:600;color:var(--text-strong);margin:0}
+  .dlg-close{
+    width:32px;height:32px;border-radius:999px;border:0;background:transparent;
+    color:var(--muted);font-size:20px;line-height:1;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;transition:background .15s;
+  }
+  .dlg-close:hover{background:var(--surface-3);color:var(--text)}
+  .dlg-body{padding:0 20px 14px;display:flex;flex-direction:column;gap:14px}
+  .summary{font-size:12.5px;color:var(--muted)}
+  .summary b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+  .reuse{
+    display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text);
+    background:var(--surface-3);border:1px solid var(--border);
+    border-radius:8px;padding:5px 10px;
+  }
+  .reuse svg{flex:none;color:var(--primary)}
+  .field{display:flex;flex-direction:column;gap:8px}
+  .field-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .field-label{font-size:12px;color:var(--muted)}
+  .field-actions{display:flex;gap:2px}
+  .link-btn{
+    font:inherit;font-size:12px;color:var(--primary);background:none;border:0;
+    padding:2px 6px;border-radius:6px;cursor:pointer;
+  }
+  .link-btn:hover{background:var(--primary-soft)}
+  .pills{display:flex;flex-wrap:wrap;gap:8px}
+  .pill{
+    cursor:pointer;font:inherit;font-size:13px;display:inline-flex;align-items:center;gap:7px;
+    padding:5px 11px;border-radius:8px;border:1px solid var(--border);
+    background:transparent;color:var(--text);
+    transition:background .15s,border-color .15s,color .15s;
+  }
+  .pill .n{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .pill .box{
+    width:16px;height:16px;flex:none;border-radius:4px;border:1px solid var(--border);
+    background:var(--surface-2);display:inline-flex;align-items:center;justify-content:center;
+    color:var(--primary-contrast);transition:background .15s,border-color .15s;
+  }
+  .pill .box svg{display:none}
+  .pill:hover{background:var(--surface-3)}
+  .pill.on{background:var(--primary-soft);border-color:var(--primary);color:var(--highlight-text);font-weight:600}
+  .pill.on .box{background:var(--primary);border-color:var(--primary)}
+  .pill.on .box svg{display:block}
+  .pill.on .n{color:var(--highlight-text);opacity:.75}
+  .pill.partial{border-color:var(--primary)}
+  .pill.partial .box{border-color:var(--primary)}
+  .pill.partial .box::after{content:'';width:8px;height:2px;border-radius:1px;background:var(--primary)}
+  .pill.partial .n{color:var(--highlight-text)}
+  .ext-box{display:flex;flex-direction:column}
+  .ext-toggle{
+    display:flex;align-items:center;gap:6px;font:inherit;font-size:13px;color:var(--text);
+    background:transparent;border:0;padding:4px 0;cursor:pointer;text-align:left;
+  }
+  .ext-toggle:hover .ext-label{color:var(--primary)}
+  .ext-toggle .chev{width:14px;color:var(--muted);font-size:11px;flex:none}
+  .ext-count{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .ext-list{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 20px;
+    padding:8px 10px;margin-top:4px;border:1px solid var(--border);border-radius:8px;
+    background:var(--surface-2);
+  }
+  .ext-item{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-width:0}
+  .ext-item input{width:16px;height:16px;margin:0;accent-color:var(--primary);cursor:pointer;flex:none}
+  .ext-name{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+  .ext-num{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .ghost-row{
+    border:1px dashed var(--ghost-border);border-radius:8px;
+    padding:7px 10px;font-size:12.5px;color:var(--muted);opacity:.75;
+    cursor:not-allowed;user-select:none;
+  }
+  .dlg-footer{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:12px 20px 20px;border-top:1px solid var(--border);
+  }
+  .selected{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .selected b{color:var(--text);font-weight:600}
+  .actions{display:flex;align-items:center;gap:6px;flex:none}
+  .btn-text{
+    font:inherit;font-weight:500;cursor:pointer;border:1px solid transparent;border-radius:6px;
+    background:transparent;color:var(--primary);padding:8px 12px;transition:background .15s;
+  }
+  .btn-text:hover{background:var(--primary-soft)}
+  .btn-primary{
+    font:inherit;font-weight:500;cursor:pointer;border:1px solid var(--primary);border-radius:6px;
+    background:var(--primary);color:var(--primary-contrast);padding:8px 12px;
+    transition:background .15s,border-color .15s,opacity .15s;white-space:nowrap;
+  }
+  .btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+  .btn-primary:disabled{opacity:.5;cursor:not-allowed}
+  .caption{font-size:12.5px;color:var(--muted);margin:10px 0 0;line-height:1.7}
+  .caption code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;
+    background:var(--surface-3);padding:1px 5px;border-radius:4px;color:var(--text);
+  }
+  /* 任务行 */
+  .taskrow{
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;
+    padding:14px 18px;display:flex;align-items:center;gap:14px;
+  }
+  .task-icon{
+    width:36px;height:36px;border-radius:999px;background:var(--surface-3);
+    display:grid;place-items:center;color:var(--muted);flex:none;
+  }
+  .grow{flex:1;min-width:0}
+  .task-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .task-name{font-weight:600;color:var(--text-strong)}
+  .task-tag{
+    font-size:11px;padding:1px 8px;border-radius:999px;
+    background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-soft-border);
+  }
+  .task-meta{font-size:12px;color:var(--muted);margin-top:2px}
+  .toast{
+    position:fixed;left:50%;bottom:28px;transform:translateX(-50%);
+    background:var(--text-strong);color:var(--surface);border-radius:10px;
+    padding:10px 16px;font-size:13px;box-shadow:var(--shadow);z-index:10;
+    max-width:80vw;
+  }
+  @media (max-width:640px){
+    .wrap{padding:20px 14px 56px}
+    .top{flex-direction:column}
+    .toolbar{justify-content:flex-start}
+    .ext-list{grid-template-columns:1fr}
+    .dlg-footer{flex-direction:column;align-items:stretch}
+    .actions{justify-content:flex-end}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>选择下载内容 · 界面稿</h1>
+      <p class="sub">静态交互稿：类型可多选、扩展名可勾选、底部按钮文案会联动；右上角可切浅色/深色，并切换“本次下载内容”来验证上次选择的沿用与回退。</p>
+      <div class="memory-line" id="memory-line">上次选择：未记录</div>
+    </div>
+    <div class="toolbar">
+      <label class="tool-control">本次下载内容
+        <select id="scenario-select">
+          <option value="all">全部类型</option>
+          <option value="noImage">没有图片</option>
+          <option value="onlyZip">只有压缩包</option>
+        </select>
+      </label>
+      <button class="tool-btn" id="reopen-btn" type="button">重新打开（沿用上次）</button>
+      <button class="tool-btn" id="theme-toggle" type="button">切换浅色</button>
+    </div>
+  </div>
+
+  <section>
+    <h2 class="sec-title">① 入口：主按钮保持原样，第二个按钮打开下载选项 <span class="hint">—— 按钮贴在宿主页面的按钮区</span></h2>
+    <div class="hostbar">
+      <div class="host-left">
+        <span class="avatar"></span>
+        <div>
+          <div class="host-name">示例创作者</div>
+          <div class="host-meta">12 篇帖子</div>
+        </div>
+      </div>
+      <div class="split" role="group" aria-label="下载">
+        <button class="main" id="btn-main" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          下载
+        </button>
+        <button class="opt" id="btn-opt" type="button" title="下载选项…" aria-label="下载选项">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h5"/><path d="M15 6h5"/><circle cx="12" cy="6" r="2"/><path d="M4 12h9"/><path d="M19 12h1"/><circle cx="16" cy="12" r="2"/><path d="M4 18h2"/><path d="M12 18h8"/><circle cx="9" cy="18" r="2"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="icon-picker">
+      <span>第二个按钮的图标候选：</span>
+      <button class="icon-opt active" data-icon="sliders" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h5"/><path d="M15 6h5"/><circle cx="12" cy="6" r="2"/><path d="M4 12h9"/><path d="M19 12h1"/><circle cx="16" cy="12" r="2"/><path d="M4 18h2"/><path d="M12 18h8"/><circle cx="9" cy="18" r="2"/></svg>
+        调节 <span class="rec">（推荐）</span>
+      </button>
+      <button class="icon-opt" data-icon="filter" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4-2v-4z"/></svg>
+        筛选
+      </button>
+      <button class="icon-opt" data-icon="cog" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>
+        设置
+      </button>
+      <span class="hint">点击可切换按钮上的图标</span>
+    </div>
+    <div class="paths">
+      <div class="path"><span class="k">主按钮</span><span class="arrow">→</span><span class="step">帖子选择器（仅创作者页）</span><span class="arrow">→</span><span class="step strong">直接下载全部</span></div>
+      <div class="path"><span class="k">选项按钮</span><span class="arrow">→</span><span class="step">帖子选择器（仅创作者页）</span><span class="arrow">→</span><span class="step">文件选择面板</span><span class="arrow">→</span><span class="step strong">按选择下载</span></div>
+      <div class="path"><span class="k">帖子页选项按钮</span><span class="arrow">→</span><span class="step">文件选择面板</span><span class="arrow">→</span><span class="step strong">按选择下载</span></div>
+    </div>
+  </section>
+
+  <section id="panel-section">
+    <h2 class="sec-title">② 文件选择面板 <span class="hint">—— 默认全部勾选；什么都不改直接点下载，等价于主按钮</span></h2>
+    <div class="stage">
+      <div class="fakepage" aria-hidden="true">
+        <div class="fakebar" style="width:36%"></div>
+        <div class="fakeline" style="width:72%"></div>
+        <div class="fakeline" style="width:55%"></div>
+        <div class="fakeline" style="width:64%"></div>
+        <div class="fakeline" style="width:48%"></div>
+      </div>
+      <div class="mask">
+        <div class="dialog" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+          <div class="dlg-header">
+            <h3 class="dlg-title" id="dlg-title">选择下载内容</h3>
+            <button class="dlg-close" id="dlg-close" type="button" aria-label="关闭">×</button>
+          </div>
+          <div class="dlg-body">
+            <div class="summary" id="summary"></div>
+            <div class="reuse" id="reuse-line" hidden>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+              <span id="reuse-text"></span>
+            </div>
+            <div class="field">
+              <div class="field-label-row">
+                <span class="field-label">下载类型（可多选）</span>
+                <span class="field-actions">
+                  <button class="link-btn" id="select-all-btn" type="button">全选</button>
+                  <button class="link-btn" id="clear-btn" type="button">清空</button>
+                </span>
+              </div>
+              <div class="pills" id="pills" role="group" aria-label="下载类型"></div>
+            </div>
+            <div class="ext-box">
+              <button class="ext-toggle" id="ext-toggle" type="button" aria-expanded="false">
+                <span class="chev" id="chev">▸</span>
+                <span class="ext-label">按扩展名细调</span>
+                <span class="ext-count" id="ext-count"></span>
+              </button>
+              <div class="ext-list" id="ext-list" hidden></div>
+            </div>
+            <div class="ghost-row" title="下一阶段">更多下载选项（如逐文件选择 · 后续版本）</div>
+          </div>
+          <div class="dlg-footer">
+            <div class="selected" id="selected-text"></div>
+            <div class="actions">
+              <button class="btn-text" id="cancel-btn" type="button">取消</button>
+              <button class="btn-primary" id="download-btn" type="button"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="caption">类型卡片可多选：<b>✓</b> 全选、<b>–</b> 部分、空白未选；「清空」后点一个类型 = 只下这一类，再点其他类型即追加。扩展名列表来自<b>本次下载实际出现的文件</b>，不是预置表；没有文件的类型不出现。</p>
+  </section>
+
+  <section>
+    <h2 class="sec-title">③ 任务行 <span class="hint">—— 根任务带上本次的选择，改绑/重下不变</span></h2>
+    <div class="taskrow">
+      <div class="task-icon" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      </div>
+      <div class="grow">
+        <div class="task-line"><span class="task-name">示例创作者</span><span class="task-tag">仅图片</span></div>
+        <div class="task-meta">900 / 900 已完成</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+  const CATS = [
+    { id: 'image', label: '图片', exts: ['jpg', 'png'] },
+    { id: 'video', label: '视频', exts: ['mp4'] },
+    { id: 'archive', label: '压缩包', exts: ['zip'] },
+    { id: 'audio', label: '音频', exts: ['mp3'] },
+    { id: 'text', label: '文字', exts: ['txt'] },
+  ];
+  const SCENARIOS = {
+    all: { posts: 12, counts: { jpg: 812, png: 88, mp4: 280, zip: 34, mp3: 12, txt: 8 } },
+    noImage: { posts: 9, counts: { mp4: 280, zip: 34, mp3: 12, txt: 8 } },
+    onlyZip: { posts: 3, counts: { zip: 34 } },
+  };
+  const fmt = n => n.toLocaleString('zh-CN');
+  const $ = s => document.querySelector(s);
+
+  let scenarioId = 'all';
+  let counts = {};
+  let presentExts = [];
+  let selected = new Set();
+  // null = 未记录；{ all: true } = 全部；否则按“完整类型 + 零散扩展名”记录意图
+  let memory = null;
+
+  const pillsEl = $('#pills');
+  const extListEl = $('#ext-list');
+  const extCountEl = $('#ext-count');
+  const selectedTextEl = $('#selected-text');
+  const downloadBtn = $('#download-btn');
+  const reuseLine = $('#reuse-line');
+  const reuseText = $('#reuse-text');
+  const summaryEl = $('#summary');
+  const memoryLine = $('#memory-line');
+
+  let pillEls = new Map();
+  let extInputs = new Map();
+
+  function presentOf(cat) {
+    return cat.exts.filter(e => (counts[e] || 0) > 0);
+  }
+
+  function setupScenario(id) {
+    scenarioId = id;
+    const sc = SCENARIOS[id];
+    counts = sc.counts;
+    presentExts = CATS.flatMap(c => c.exts).filter(e => (counts[e] || 0) > 0);
+    buildPills();
+    buildExtList();
+  }
+
+  function buildPills() {
+    pillsEl.innerHTML = '';
+    pillEls = new Map();
+    for (const cat of CATS) {
+      const present = presentOf(cat);
+      if (!present.length) continue;
+      const count = present.reduce((s, e) => s + counts[e], 0);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill';
+      b.setAttribute('role', 'checkbox');
+      const box = document.createElement('span');
+      box.className = 'box';
+      box.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+      const label = document.createElement('span');
+      label.textContent = cat.label;
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = fmt(count);
+      b.append(box, label, n);
+      b.addEventListener('click', () => {
+        const presentNow = presentOf(cat);
+        const full = presentNow.every(e => selected.has(e));
+        if (full) presentNow.forEach(e => selected.delete(e));
+        else presentNow.forEach(e => selected.add(e));
+        edited();
+      });
+      pillEls.set(cat.id, { btn: b, cat });
+      pillsEl.appendChild(b);
+    }
+  }
+
+  function buildExtList() {
+    extListEl.innerHTML = '';
+    extInputs = new Map();
+    for (const ext of presentExts) {
+      const label = document.createElement('label');
+      label.className = 'ext-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.addEventListener('change', () => {
+        if (cb.checked) selected.add(ext); else selected.delete(ext);
+        edited();
+      });
+      const name = document.createElement('span');
+      name.className = 'ext-name';
+      name.textContent = ext;
+      const num = document.createElement('span');
+      num.className = 'ext-num';
+      num.textContent = fmt(counts[ext]);
+      label.append(cb, name, num);
+      extInputs.set(ext, cb);
+      extListEl.appendChild(label);
+    }
+  }
+
+  function selectedExts() {
+    return presentExts.filter(e => selected.has(e));
+  }
+  function selectedCount() {
+    return selectedExts().reduce((s, e) => s + counts[e], 0);
+  }
+  function totalCount() {
+    return presentExts.reduce((s, e) => s + counts[e], 0);
+  }
+
+  function edited() {
+    reuseLine.hidden = true;
+    render();
+  }
+
+  function render() {
+    for (const { btn, cat } of pillEls.values()) {
+      const present = presentOf(cat);
+      const on = present.filter(e => selected.has(e)).length;
+      btn.classList.toggle('on', on === present.length);
+      btn.classList.toggle('partial', on > 0 && on < present.length);
+      btn.setAttribute('aria-checked', on === present.length ? 'true' : on > 0 ? 'mixed' : 'false');
+    }
+    for (const [ext, cb] of extInputs) cb.checked = selected.has(ext);
+    extCountEl.textContent = `已选 ${selectedExts().length} / ${presentExts.length} 种`;
+
+    const count = selectedCount();
+    const total = totalCount();
+    selectedTextEl.innerHTML = count === 0
+      ? '未选择任何文件'
+      : `已选 <b>${fmt(count)}</b> / ${fmt(total)} 个文件`;
+    if (count === 0) {
+      downloadBtn.disabled = true;
+      downloadBtn.textContent = '下载';
+    } else if (count === total) {
+      downloadBtn.disabled = false;
+      downloadBtn.textContent = `下载全部 ${fmt(total)} 个文件`;
+    } else {
+      downloadBtn.disabled = false;
+      downloadBtn.textContent = `下载 ${fmt(count)} 个文件`;
+    }
+    summaryEl.innerHTML = `${SCENARIOS[scenarioId].posts} 篇帖子 · 预计 <b>${fmt(total)}</b> 个文件`;
+  }
+
+  // —— 记住上次的选择（类型层面记意图，零散扩展名逐个记）——
+  function captureMemory() {
+    if (presentExts.every(e => selected.has(e))) {
+      memory = { all: true };
+      return;
+    }
+    const types = [];
+    const exts = [];
+    for (const cat of CATS) {
+      const present = presentOf(cat);
+      if (!present.length) continue;
+      const on = present.filter(e => selected.has(e));
+      if (on.length === present.length) types.push(cat.id);
+      else on.forEach(e => exts.push(e));
+    }
+    memory = { all: false, types, exts };
+  }
+
+  function memoryLabel() {
+    if (!memory) return '未记录';
+    if (memory.all) return '全部';
+    const parts = [
+      ...memory.types.map(id => CATS.find(c => c.id === id).label),
+      ...memory.exts,
+    ];
+    return parts.length ? parts.join('、') : '未记录';
+  }
+
+  function syncMemoryLine() {
+    memoryLine.textContent = `上次选择：${memoryLabel()}`;
+  }
+
+  function applyMemory() {
+    if (!memory || memory.all) {
+      selected = new Set(presentExts);
+      reuseLine.hidden = true;
+      return;
+    }
+    const next = new Set();
+    for (const id of memory.types) {
+      const cat = CATS.find(c => c.id === id);
+      presentOf(cat).forEach(e => next.add(e));
+    }
+    for (const e of memory.exts) if ((counts[e] || 0) > 0) next.add(e);
+
+    const missing =
+      memory.types.some(id => presentOf(CATS.find(c => c.id === id)).length === 0)
+      || memory.exts.some(e => !(counts[e] > 0));
+
+    if (next.size === 0) {
+      // 上次选的东西这次一个都没有：退回全部，并且说清楚
+      selected = new Set(presentExts);
+      reuseText.textContent = '上次选的文件类型在这批文件里都没有，已改为全部';
+      reuseLine.hidden = false;
+    } else {
+      selected = next;
+      reuseText.textContent = missing
+        ? '已尽量沿用上次的选择（部分类型这次没有）'
+        : '已沿用上次的选择';
+      reuseLine.hidden = false;
+    }
+  }
+
+  function switchScenario(id) {
+    setupScenario(id);
+    applyMemory();
+    render();
+  }
+
+  // —— 交互绑定 ——
+  $('#select-all-btn').addEventListener('click', () => {
+    selected = new Set(presentExts);
+    edited();
+  });
+  $('#clear-btn').addEventListener('click', () => {
+    selected = new Set();
+    edited();
+  });
+  // 扩展名详情折叠
+  const extToggle = $('#ext-toggle');
+  extToggle.addEventListener('click', () => {
+    const open = extListEl.hidden;
+    extListEl.hidden = !open;
+    extToggle.setAttribute('aria-expanded', String(open));
+    $('#chev').textContent = open ? '▾' : '▸';
+  });
+
+  // Toast
+  const toastEl = $('#toast');
+  let toastTimer = null;
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 2600);
+  }
+
+  downloadBtn.addEventListener('click', () => {
+    captureMemory();
+    syncMemoryLine();
+    const count = selectedCount();
+    const total = totalCount();
+    showToast(count === total
+      ? `将下载全部 ${fmt(total)} 个文件（界面稿，已记住本次选择）`
+      : `将下载 ${fmt(count)} 个文件（界面稿，已记住本次选择）`);
+  });
+
+  $('#reopen-btn').addEventListener('click', () => {
+    applyMemory();
+    render();
+  });
+
+  $('#scenario-select').addEventListener('change', e => {
+    switchScenario(e.target.value);
+  });
+
+  $('#cancel-btn').addEventListener('click', () => showToast('已取消（界面稿，不更新上次选择）'));
+  $('#dlg-close').addEventListener('click', () => showToast('已关闭（界面稿，不更新上次选择）'));
+
+  // 入口按钮
+  $('#btn-main').addEventListener('click', () => showToast('直接下载全部（界面稿）'));
+  $('#btn-opt').addEventListener('click', () => {
+    document.getElementById('panel-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const dlg = $('#dialog');
+    dlg.classList.remove('flash');
+    void dlg.offsetWidth;
+    dlg.classList.add('flash');
+    setTimeout(() => dlg.classList.remove('flash'), 1000);
+  });
+
+  // 图标候选
+  const ICONS = {
+    sliders: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h5"/><path d="M15 6h5"/><circle cx="12" cy="6" r="2"/><path d="M4 12h9"/><path d="M19 12h1"/><circle cx="16" cy="12" r="2"/><path d="M4 18h2"/><path d="M12 18h8"/><circle cx="9" cy="18" r="2"/></svg>',
+    filter: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4-2v-4z"/></svg>',
+    cog: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>',
+  };
+  document.querySelectorAll('.icon-opt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.icon-opt').forEach(x => x.classList.toggle('active', x === btn));
+      const target = $('#btn-opt');
+      target.innerHTML = ICONS[btn.dataset.icon];
+    });
+  });
+
+  // 浅色 / 深色
+  const rootEl = document.documentElement;
+  const themeBtn = $('#theme-toggle');
+  function syncThemeLabel() {
+    themeBtn.textContent = rootEl.classList.contains('dark') ? '切换浅色' : '切换深色';
+  }
+  themeBtn.addEventListener('click', () => {
+    rootEl.classList.toggle('dark');
+    syncThemeLabel();
+  });
+
+  // 初始化
+  syncThemeLabel();
+  setupScenario('all');
+  applyMemory();
+  render();
+  syncMemoryLine();
+})();
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@ import { globalStorage } from '@/storage.js';
 import { featureSupported } from './types/base/capabilities.js';
 import type {
     DownloadPreferences,
+    DownloadOptions,
     DroppedFile,
     FileCandidate,
     FileRole,
@@ -10,6 +11,7 @@ import type {
     FileVariantId,
 } from './types/model.js';
 import type { EngineCapability } from './types/base/capabilities.js';
+import { extensionOfFileName } from './file-selection.js';
 
 export type { DownloadPreferences, FileCandidate } from './types/model.js';
 
@@ -77,7 +79,7 @@ function selectVariant(candidate: FileCandidate, preferences: DownloadPreference
  * @param preferences 用户存储的偏好
  * @param capabilities 该任务所用引擎的能力
  */
-function effectivePreferences(
+export function effectivePreferences(
     preferences: DownloadPreferences,
     capabilities: readonly EngineCapability[],
 ): DownloadPreferences {
@@ -88,6 +90,7 @@ function effectivePreferences(
 /**
  * 策略层：把候选列表收敛为最终要下载的文件  
  * - 先看用户偏好（要不要），再看引擎能力（能不能），最后选版本（哪个）；
+ * - 若本次下载带了下载选项（如「只下载图片」），在偏好之后再按扩展名过滤；
  * - 顺序保持不变，文件任务的 `{P}` 编号基于最终列表；
  * - 被丢弃的候选连同原因返回，供 UI 提示。
  */
@@ -95,6 +98,7 @@ export function resolveFiles(
     candidates: readonly FileCandidate[],
     capabilities: readonly EngineCapability[],
     preferences: DownloadPreferences = readDownloadPreferences(),
+    options?: DownloadOptions | null,
 ): { selected: FileSpec[]; dropped: DroppedFile[] } {
     const selected: FileSpec[] = [];
     const dropped: DroppedFile[] = [];
@@ -118,13 +122,22 @@ export function resolveFiles(
             continue;
         }
 
-        // 2. 引擎能力：能不能（写入通道；版本之间不会改变通道，因此无需先构造版本）
+        // 2. 本次下载的下载选项：按扩展名筛选（属于用户本次的选择，静默丢弃）
+        if (options?.extensions != null && candidate.variants.length > 0) {
+            const ext = extensionOfFileName(candidate.variants[0]!.name);
+            if (!options.extensions.includes(ext)) {
+                drop('preference');
+                continue;
+            }
+        }
+
+        // 3. 引擎能力：能不能（写入通道；版本之间不会改变通道，因此无需先构造版本）
         if (!capabilities.includes(candidate.kind)) {
             drop('engine-capability');
             continue;
         }
 
-        // 3. 选版本：文字内容的格式、图片的原图/缩略图（只构造被选中的那个）
+        // 4. 选版本：文字内容的格式、图片的原图/缩略图（只构造被选中的那个）
         const variant = selectVariant(candidate, prefs);
         if (!variant) {
             drop('variant-unavailable');

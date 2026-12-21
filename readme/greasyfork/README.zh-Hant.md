@@ -22,7 +22,8 @@
 - 批次下載支援
 - 多種下載器選擇：瀏覽器內建下載器、File System API、Aria2
 - 瀏覽器內建下載器支援將一次下載打包成一個 zip 檔案（保留自訂目錄結構，適合手機等無法直接建立目錄的裝置）
-- 智慧型檔案名稱處理
+- 可按檔案類型篩選要下載的內容：點「自訂下載」後按類型多選或按副檔名細調；可在設定中開關是否記住上次的選項
+- 智慧檔案名稱處理
 - 下載進度顯示
 - 下載任務管理
 
@@ -32,7 +33,7 @@
 
 ### 🔧 技術特性
 - 模組化架構設計
-- 型別安全的TypeScript開發
+- 類型安全的TypeScript開發
 - 現代化的Vue 3 Composition API
 - 單元測試（Vitest）與程式碼品質檢查（ESLint）
 - GitHub Actions 自動建置與發佈
@@ -64,8 +65,8 @@
 - [PrimeVue](https://primevue.org/) - 新世代Vue UI元件庫
 - [Tailwind CSS](https://tailwindcss.com/) - 實用優先的CSS框架
 - [Vite](https://vitejs.dev/) - 新世代前端建置工具
-- [Tampermonkey](https://www.tampermonkey.net/) - 流行的使用者腳本管理器
-- [Violentmonkey](https://violentmonkey.github.io/) - 開放原始碼的使用者腳本管理器
+- [Tampermonkey](https://www.tampermonkey.net/) - 熱門的使用者腳本管理器
+- [Violentmonkey](https://violentmonkey.github.io/) - 開源的使用者腳本管理器
 
 
 ## ✉️ 問題與回饋

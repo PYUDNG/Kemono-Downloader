@@ -241,3 +241,58 @@ describe('策略层版本选择', () => {
         expect(created).toEqual(['original']);
     });
 });
+
+describe('下载选项：按扩展名筛选（只作用于本次下载）', () => {
+    it('只保留允许的扩展名，被筛掉的记 preference（静默）', () => {
+        const { selected, dropped } = resolveFiles(
+            [contentCandidate, imageCandidate, videoCandidate, coverCandidate],
+            fullCapabilities,
+            prefs({ textContent: 'txt' }),
+            { extensions: ['jpg'] },
+        );
+
+        expect(selected.map(file => file.name)).toEqual(['a.jpg']);
+        expect(dropped.map(file => file.name)).toEqual(['content.txt', 'v.mp4', 'cover.png']);
+        expect(dropped.every(file => file.reason === 'preference')).toBe(true);
+    });
+
+    it('extensions: null 表示不限（与不传下载选项结果一致）', () => {
+        const base = resolveFiles([contentCandidate, imageCandidate], fullCapabilities, prefs());
+        const unlimited = resolveFiles(
+            [contentCandidate, imageCandidate],
+            fullCapabilities,
+            prefs(),
+            { extensions: null },
+        );
+        expect(unlimited.selected.map(file => file.name)).toEqual(base.selected.map(file => file.name));
+        expect(unlimited.dropped).toHaveLength(0);
+    });
+
+    it('扩展名比较不区分大小写', () => {
+        const upper: FileCandidate = singleCandidate(
+            { kind: 'download', name: 'a.JPG', path: '/a.JPG', url: 'https://x/a.JPG' },
+            'attachment',
+        );
+        const { selected } = resolveFiles([upper], fullCapabilities, prefs(), { extensions: ['jpg'] });
+        expect(selected).toHaveLength(1);
+    });
+
+    it('先按下载选项丢弃，再按引擎能力判定（原因仍是 preference）', () => {
+        const { dropped } = resolveFiles(
+            [videoCandidate],
+            [],
+            prefs(),
+            { extensions: ['jpg'] },
+        );
+        expect(dropped).toEqual([{ name: 'v.mp4', role: 'attachment', reason: 'preference' }]);
+    });
+
+    it('无扩展名的文件只在选择项包含空字符串时保留', () => {
+        const plain: FileCandidate = singleCandidate(
+            { kind: 'download', name: 'README', path: '/README', url: 'https://x/README' },
+            'attachment',
+        );
+        expect(resolveFiles([plain], fullCapabilities, prefs(), { extensions: ['jpg'] }).selected).toHaveLength(0);
+        expect(resolveFiles([plain], fullCapabilities, prefs(), { extensions: [''] }).selected).toHaveLength(1);
+    });
+});
