@@ -295,4 +295,74 @@ describe('下载选项：按扩展名筛选（只作用于本次下载）', () =
         expect(resolveFiles([plain], fullCapabilities, prefs(), { extensions: ['jpg'] }).selected).toHaveLength(0);
         expect(resolveFiles([plain], fullCapabilities, prefs(), { extensions: [''] }).selected).toHaveLength(1);
     });
+
+    it('文字内容设为 txt 时，只选 txt 会保留自动生成的 content.txt', () => {
+        const { selected, dropped } = resolveFiles(
+            [contentCandidate, imageCandidate],
+            fullCapabilities,
+            prefs({ textContent: 'txt' }),
+            { extensions: ['txt'] },
+        );
+
+        expect(selected.map(file => file.name)).toEqual(['content.txt']);
+        expect(dropped).toEqual([{ name: 'a.jpg', role: 'attachment', reason: 'preference' }]);
+    });
+
+    it('文字内容设为 html 时，按实际交付版本 content.html 筛选', () => {
+        const html = resolveFiles(
+            [contentCandidate],
+            fullCapabilities,
+            prefs({ textContent: 'html' }),
+            { extensions: ['html'] },
+        );
+        expect(html.selected).toHaveLength(1);
+        expect(html.selected[0]).toMatchObject({ name: 'content.html', data: 'html-data' });
+        expect(html.dropped).toHaveLength(0);
+
+        // 只勾 txt 时不能保留候选、最后却交付 content.html
+        const txtOnly = resolveFiles(
+            [contentCandidate],
+            fullCapabilities,
+            prefs({ textContent: 'html' }),
+            { extensions: ['txt'] },
+        );
+        expect(txtOnly.selected).toHaveLength(0);
+        expect(txtOnly.dropped).toEqual([{ name: 'content.html', role: 'content', reason: 'preference' }]);
+    });
+
+    it('同一候选的不同版本扩展名不同时，按实际交付的版本筛选', () => {
+        const mixedExtensions: FileCandidate = {
+            role: 'attachment',
+            kind: 'download',
+            variants: [
+                {
+                    id: 'thumbnail',
+                    name: 'a.webp',
+                    create: () => ({ kind: 'download', name: 'a.webp', path: '/a.webp', url: 'https://img/a.webp' }),
+                },
+                {
+                    id: 'original',
+                    name: 'a.jpg',
+                    create: () => ({ kind: 'download', name: 'a.jpg', path: '/a.jpg', url: 'https://file/a.jpg' }),
+                },
+            ],
+        };
+
+        const original = resolveFiles(
+            [mixedExtensions],
+            fullCapabilities,
+            prefs({ downloadOriginalImage: true }),
+            { extensions: ['jpg'] },
+        );
+        expect(original.selected.map(file => file.name)).toEqual(['a.jpg']);
+
+        const thumbnail = resolveFiles(
+            [mixedExtensions],
+            fullCapabilities,
+            prefs({ downloadOriginalImage: false }),
+            { extensions: ['jpg'] },
+        );
+        expect(thumbnail.selected).toHaveLength(0);
+        expect(thumbnail.dropped).toEqual([{ name: 'a.webp', role: 'attachment', reason: 'preference' }]);
+    });
 });

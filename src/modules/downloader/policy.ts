@@ -105,9 +105,12 @@ export function resolveFiles(
     const prefs = effectivePreferences(preferences, capabilities);
 
     for (const candidate of candidates) {
+        // 只做版本选择，不构造文件内容；扩展名筛选必须按实际交付的那个版本判断：
+        // 文字内容候选的 variants[0] 固定是 txt，但 textContent=html 时交付的是 content.html。
+        const variant = selectVariant(candidate, prefs);
         const drop = (reason: DroppedFile['reason']) => dropped.push({
-            // 丢弃提示只需要“用户能认出来的名字”：取第一个版本的文件名（无需构造文件内容）
-            name: candidate.variants[0]?.name ?? '',
+            // 丢弃提示只需要“用户能认出来的名字”：取实际会交付的版本名（无需构造文件内容）
+            name: variant?.name ?? candidate.variants[0]?.name ?? '',
             role: candidate.role,
             reason,
         });
@@ -123,8 +126,8 @@ export function resolveFiles(
         }
 
         // 2. 本次下载的下载选项：按扩展名筛选（属于用户本次的选择，静默丢弃）
-        if (options?.extensions != null && candidate.variants.length > 0) {
-            const ext = extensionOfFileName(candidate.variants[0]!.name);
+        if (options?.extensions != null && variant) {
+            const ext = extensionOfFileName(variant.name);
             if (!options.extensions.includes(ext)) {
                 drop('preference');
                 continue;
@@ -137,8 +140,7 @@ export function resolveFiles(
             continue;
         }
 
-        // 4. 选版本：文字内容的格式、图片的原图/缩略图（只构造被选中的那个）
-        const variant = selectVariant(candidate, prefs);
+        // 4. 构造选中的版本（文字内容的格式、图片的原图/缩略图已在上面按偏好选定）
         if (!variant) {
             drop('variant-unavailable');
             continue;

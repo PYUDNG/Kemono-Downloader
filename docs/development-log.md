@@ -30,7 +30,7 @@
 
 ### 关键决策
 
-- **筛选只在策略层**：`resolveFiles(candidates, capabilities, preferences, options)`；顺序「角色偏好(文字/封面) → 本次扩展名筛选 → 引擎能力 → 选版本」，被本次选项筛掉记 `preference`（静默）。不在 adapter/transport 里过滤；不动 `DownloadPreferences` 与设置存储。
+- **筛选只在策略层**：`resolveFiles(candidates, capabilities, preferences, options)`；顺序「角色偏好(文字/封面) → 按偏好确定要交付的版本（只选择，不构造）→ 本次扩展名筛选 → 引擎能力 → 构造该版本」，被本次选项筛掉记 `preference`（静默）。不在 adapter/transport 里过滤；不动 `DownloadPreferences` 与设置存储。
 - **选择集按扩展名，不按类别**：`DownloadOptions.extensions: string[] | null`（`null` = 不限）。「类型卡片」只是按类别分组的快捷多选（三态 ✓ / – / 空），扩展名清单来自 `summarizePreview`（本次真实出现的扩展名，没出现的类型不显示）。选中的正好是本次全部 → 转成 `null`，否则预览没列出的扩展名（如创作者列表预览缺的文字内容）会被悄悄筛掉。`extensions: []` 才是「什么都不要」。
 - **记住上次选择**：存 `downloader.lastFileSelection: { categories, extensions } | null`。整类全选记类别（下次同类新增扩展名也能沿用）、零散勾选记扩展名；打开时与本次扩展名取交集：完全沿用 `applied` / 有缺失 `partial` / 交集为空回退全部 `fallback`（并提示，不会留下 0 文件死局）。没动选择直接确认则保留原记忆（不重写）。只在「下载选项」路径生效；主按钮永远全部；取消不改记忆。
 - **预览不是权威**：来自列表接口已有的 `attachments` / `file`（`substring` 估算是否有文字内容）或帖子详情 `content`。必须用 `effectivePreferences(readDownloadPreferences(), currentDownloadCapabilities())` 过滤——不然 aria2（没有 `save`）下会把文字内容列成可选却一个也下不来（端到端验证时踩到过）。`currentDownloadCapabilities()` 是 `downloader/main.ts` 新导出的当前默认下载器能力。
@@ -66,7 +66,7 @@
 - **字号**（项目 rem 会随宽度缩放：本机 1280 宽实测 `text-xs` = 10.5px、`text-sm` = 12.25px、`text-base` = 14px）：面板里原来的 `text-xs` 都提到 `text-sm`（提示条、类型分组标题、类型计数、扩展名计数、扩展名文字及数量、底部已选文件数）；「扩展名」折叠标题 `text-sm` → `text-base`。
 - **下载类型多选**：已有的三态分类卡本来就支持连续多选（点第二个不会取消第一个）。实机验证：同时点「图片」「压缩包」→ 两枚 `aria-checked=true`、底部由 10/11 变 11/11、按钮变「下载全部 11 个文件」。补了 `gui/download-options.test.ts` 锁定「连续点选多个类型会叠加，再点只取消那个类型」。
 - **验证**：`npm run lint` / `typecheck` / `test`（31 个文件 / 267 个用例）通过；`build` 后写入本地 VM 脚本 327，实机读回标题、cursor 与计算字号。
-- **扩展名从哪来**（同日答疑）：按「文件名最后一个点之后」取扩展名并转小写，不读 MIME、不看 URL 查询参数、也不嗅探文件内容。预览用 `file-preview.ts` 的 `previewFileName()`：`name` → `path` 的 basename → `temp_download_url` / `temp_url` 的 pathname basename（URL 解码）；正式筛选用展开时 `post-resource.ts` 的 `resolveFileName()`（同一套规则）得到的候选名，`policy.resolveFiles` 取 `extensionOfFileName(candidate.variants[0].name)`。两者名字都没有扩展名（例如临时直链是 `/download/<id>` 且 API 没给 `name`/`path`）→ 扩展名 `''`，面板归在「其他」下、显示为「无扩展名」，只能勾「无扩展名」或「其他」选中它；文字内容是内部生成的 `content.<txt|html>`，按设置里的文字格式计。因此 URL 只是最后的文件名兜底来源，不是判断依据；不做内容嗅探。
+- **扩展名从哪来**（同日答疑）：按「文件名最后一个点之后」取扩展名并转小写，不读 MIME、不看 URL 查询参数、也不嗅探文件内容。预览用 `file-preview.ts` 的 `previewFileName()`：`name` → `path` 的 basename → `temp_download_url` / `temp_url` 的 pathname basename（URL 解码）；正式筛选用展开时 `post-resource.ts` 的 `resolveFileName()`（同一套规则）得到的候选名，`policy.resolveFiles` 取 `extensionOfFileName(按偏好选定、实际交付的版本名)`（见下方 2026-12-22 修复）。两者名字都没有扩展名（例如临时直链是 `/download/<id>` 且 API 没给 `name`/`path`）→ 扩展名 `''`，面板归在「其他」下、显示为「无扩展名」，只能勾「无扩展名」或「其他」选中它；文字内容是内部生成的 `content.<txt|html>`，按设置里的文字格式计。因此 URL 只是最后的文件名兜底来源，不是判断依据；不做内容嗅探。
 
 ### 后续调整：「自定义下载」命名、精简弹窗与记住选项的设置开关（同日）
 
@@ -77,6 +77,21 @@
 - **文档**：`README.src.md` 特性行改为「自定义下载」并补充设置开关，`npm run readme` 重生成；AGENTS 的键名同步更新。
 - **验证**：`npm run lint` / `typecheck` / `test`（31 个文件 / 269 个用例）`build` 通过；实机确认入口的 `title`/`aria-label` 为「自定义下载」、弹窗顶部 summary 与 notice 两块已消失；新增单测覆盖「开关关闭后不读取也不写入、已有记忆保留」。设置页开关没有在浏览器里点开验证（只能从脚本菜单进入），注册与绑定由 typecheck 保证。
 - **设置说明再改**（同日答疑）：并没有另一份「默认选项」配置——无记忆时 `applyRememberedSelection(null, presentExts)` 就是全选本次出现的所有扩展名（等价于不限类型）。把含义不明的「重置为默认选项」改为「关闭后，自定义下载默认全选」（zh-Hant「關閉後，自訂下載預設全選」、en `When off, Custom download selects all by default`），三种语言同步。
+
+---
+
+## 2026-12-22：修复自定义下载按扩展名筛选时用错文字内容版本
+
+用户要求检查「自定义下载」能否正确处理自动生成的 TXT 文字内容（把帖子 `content` 转成文件）。复查了文字内容从预览到筛选、交付的整条链路：只要设置「同时下载帖子的文字内容」选的是 TXT，预览会列出 `content.txt`，自定义下载勾 `txt` / 「文本」也会进 `extensions` 里，最终 `content.txt` 能保留并交付。
+
+**但 `textContent: 'html'` 时有一处错位**：`post-resource.ts` 的内容候选固定把 `txt` 排在 `variants[0]`、`html` 排第二个，而 `policy.resolveFiles` 用 `candidate.variants[0].name` 做扩展名筛选。结果：
+
+- 预览按设置显示 `content.html`，只勾 `html` 时正式筛选用 `variants[0]` 的 `txt` 比较 → 文字内容被误筛掉；
+- 若本次恰好有真实 `.txt` 附件、用户只勾 `txt`，内容候选又会被保留，随后 `selectVariant` 却按偏好构造 `content.html` —— 交付的扩展名和用户勾的不一致。
+
+**修复**（`policy.resolveFiles`）：先 `selectVariant(candidate, prefs)` 确定实际要交付的版本（仅按 id 选择，**不调用** `create()`，惰性构造不变），再用该版本的 `name` 取扩展名筛选；能力判定仍在其后，`create()` 只在最终保留时调用。丢弃提示的名字也改为该版本名。这同时覆盖同一原图/缩略图候选扩展名不同（如 `.jpg` / `.webp`）的情况。
+
+**验证**：`policy.test.ts` 新增 3 条用例（txt 设置下只选 txt 保留 `content.txt`；html 设置下只选 html 保留且只选 txt 不保留 `content.html`；同一候选版本扩展名不同按其实际版本筛选），`npm test`（31 个文件 / 272 个用例）、`npm run lint`、`npm run typecheck`、`npm run build` 通过。已把新构建写入本地 VM 脚本 327。用户要的 TXT 本身在 v1.14.0 里可用（设置文字格式为 TXT 时）；本次修复针对 HTML 格式下的同源错位，随 **v1.14.1** 补丁版本发布。
 
 ---
 
